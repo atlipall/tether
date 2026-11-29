@@ -3,15 +3,23 @@ package tether.cli
 /**
  * Recognises user messages that are CLI markup rather than plain text a person typed: a background task's
  * `<task-notification>`, a slash command or `!` shell command and its output, a local command's output, hook and
- * reminder text, the editor context an IDE extension attaches, and the note the CLI adds when a summary held others'
- * artifact content. Shared by the live stream ([CliEvent.UserText.fromCli]) and transcripts read back
- * ([tether.session.SessionStore]), so a chat shows the same messages before and after a restart.
+ * reminder text, the editor context an IDE extension attaches, the note the CLI adds when a summary held others'
+ * artifact content, and a message from another Claude session or a subagent's hand-back (`<agent-message>`, after the
+ * [PEER_MESSAGE_INTRO] line the CLI puts above it). Shared by the live stream ([CliEvent.UserText.fromCli]) and
+ * transcripts read back ([tether.session.SessionStore]), so a chat shows the same messages before and after a restart.
  */
 object CliPrompts {
-    /** The tags such a message opens with, at the very start once leading whitespace is skipped. */
+    /** The line the CLI writes above an `<agent-message>` it delivers from another session or a subagent. */
+    private const val PEER_MESSAGE_INTRO = "Another Claude session sent a message:"
+
+    /**
+     * The tags such a message opens with, at the very start once leading whitespace and any [PEER_MESSAGE_INTRO] are
+     * skipped.
+     */
     private val OPENING_TAG = Regex(
-        "^<(task-notification|command-name|command-message|command-args|bash-input|bash-stdout|bash-stderr" +
-            "|local-command[a-z-]*|system-reminder|user-prompt-submit-hook|user-memory-input|ide_[a-z_]+" +
+        "^(${Regex.escape(PEER_MESSAGE_INTRO)}\\s*)?<(agent-message|task-notification|command-name|command-message" +
+            "|command-args|bash-input|bash-stdout|bash-stderr|local-command[a-z-]*|system-reminder" +
+            "|user-prompt-submit-hook|user-memory-input|ide_[a-z_]+" +
             "|artifact-content-authored-by-others)[\\s/>]"
     )
 

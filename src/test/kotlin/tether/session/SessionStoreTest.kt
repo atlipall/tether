@@ -143,6 +143,7 @@ class SessionStoreTest {
             user("<local-command-stdout>Set model</local-command-stdout>"),
             user("<command-message>simplify</command-message>\n<command-name>/simplify</command-name>"),
             user("<artifact-content-authored-by-others/>\nThe summary held others' artifacts."),
+            user("Another Claude session sent a message:\n<agent-message from=\"a1\">\nDone\n</agent-message>"),
             user("<div>why is this not centred</div>"),
             user("<b>bold</b> is not rendering"),
         )

@@ -170,6 +170,16 @@ class CliParserTest {
         assertEquals(CliEvent.UserText(text, "id-5", replay = true, fromCli = true), one(Fx.replayedPrompt(text, "id-5")))
     }
 
+    @Test fun replayedAgentMessageIsMarkedFromTheCli() {
+        val text = "Another Claude session sent a message:\n<agent-message from=\"a6463dbfcc0ef9ad6\">\n[Subagent hand-back] Done\n</agent-message>"
+        assertEquals(CliEvent.UserText(text, "id-7", replay = true, fromCli = true), one(Fx.replayedPrompt(text, "id-7")))
+    }
+
+    @Test fun replayedMetaPromptIsMarkedFromTheCli() {
+        val line = """{"type":"user","message":{"role":"user","content":"Plain words"},"parent_tool_use_id":null,"uuid":"id-8","isReplay":true,"isMeta":true}"""
+        assertEquals(CliEvent.UserText("Plain words", "id-8", replay = true, fromCli = true), one(line))
+    }
+
     @Test fun replayedPromptWrappedInATagIsTyped() {
         val text = "<div>why is this not centred</div>"
         assertEquals(CliEvent.UserText(text, "id-6", replay = true), one(Fx.replayedPrompt(text, "id-6")))

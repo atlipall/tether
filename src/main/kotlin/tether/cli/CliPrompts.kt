@@ -23,6 +23,15 @@ object CliPrompts {
             "|artifact-content-authored-by-others)[\\s/>]"
     )
 
+    /** The tags of a local command's output, which the CLI writes without asking the model. */
+    private val LOCAL_COMMAND_OUTPUT = Regex("^<local-command-(stdout|stderr)>")
+
     /** Whether [text] opens with a tag the CLI writes; a message that only starts with some other tag was typed. */
     fun isFromCli(text: String): Boolean = OPENING_TAG.containsMatchIn(text.trimStart())
+
+    /**
+     * Whether [text] is a local command's output, such as the `Set model to …` notice a `set_model` request is answered
+     * with. The CLI replays it without starting a turn, so no result follows it.
+     */
+    fun isLocalCommandOutput(text: String): Boolean = LOCAL_COMMAND_OUTPUT.containsMatchIn(text.trimStart())
 }

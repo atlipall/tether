@@ -2,6 +2,7 @@ package tether.ide.debugger
 
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFileManager
+import com.intellij.xdebugger.XDebugSession
 import kotlinx.serialization.json.JsonObject
 import tether.cli.McpTool
 import tether.cli.ToolOutput
@@ -26,8 +27,8 @@ private val TIMEOUT_ARG = Arg("timeout_seconds", ArgType.INTEGER, "How long to w
 /** The debugger tools: reading and breakpoints are allowed without asking; running, stepping and evaluating ask. */
 internal fun debuggerTools(host: ChatIdeHost): List<McpTool> = listOf(
     DebugStatusTool(host), ListBreakpointsTool(host), SetBreakpointTool(host), RemoveBreakpointTool(host),
-    StackFramesTool(host), VariablesTool(host),
-)
+    StackFramesTool(host), VariablesTool(host), EvaluateTool(host),
+) + controlTools(host)
 
 private fun JsonObject.frameIndex(): Int = (long("frame") ?: 0L).toInt().also { if (it < 0) throw ToolUnavailable("Give frame as 0 or more.") }
 
@@ -135,5 +136,65 @@ private class VariablesTool(host: ChatIdeHost) : IdeTool(host, listOf(
             else -> DebugReport.variable(reader.read(reader.find(frame, path), depth))
         }
         return ToolOutput(text)
+    }
+}
+
+/** What state a control tool needs its session in. */
+private enum class Needs { PAUSED, RUNNING, ANY }
+
+/**
+ * A tool that makes the program move ([act], run on the EDT), then waits until it stops or ends and says where.
+ * A pause that is not at a breakpoint is reported as [reason]. It asks for permission: the program runs.
+ */
+private class ControlTool(
+    host: ChatIdeHost,
+    override val name: String,
+    override val description: String,
+    private val needs: Needs,
+    private val reason: String,
+    private val act: (XDebugSession) -> Unit,
+) : IdeTool(host, listOf(SESSION_ARG, TIMEOUT_ARG)) {
+    override fun run(args: JsonObject): ToolOutput {
+        val sessions = DebugSessions(host)
+        val sessionName = args.optionalString("session")
+        val session = when (needs) {
+            Needs.PAUSED -> sessions.paused(sessionName)
+            Needs.RUNNING -> sessions.running(sessionName)
+            Needs.ANY -> sessions.find(sessionName)
+        }
+        val waited = args.waitDeadline()
+        val outcome = StopWaiter.after(session.watched(), waited) { waited.onEdt(host.project) { act(session) } }
+        return ToolOutput(sessions.report(session, outcome, reason, waited))
+    }
+}
+
+private const val WAITS = "and waits until the program stops again (a breakpoint, an exception or a pause) or ends, then says where it stopped and shows that frame's variables"
+
+/** The tools that resume, step, pause and stop a session. */
+private fun controlTools(host: ChatIdeHost): List<McpTool> = listOf(
+    ControlTool(host, "resume", "Resumes a paused debug session $WAITS.", Needs.PAUSED, "paused") { it.resume() },
+    ControlTool(host, "step_over", "Runs the current line of a paused debug session, stepping over calls, $WAITS.", Needs.PAUSED, "step") { it.stepOver(false) },
+    ControlTool(host, "step_into", "Steps into the call on the current line of a paused debug session $WAITS.", Needs.PAUSED, "step") { it.stepInto() },
+    ControlTool(host, "step_out", "Runs a paused debug session until the current function returns $WAITS.", Needs.PAUSED, "step") { it.stepOut() },
+    ControlTool(host, "pause", "Pauses a running debug session wherever it is and says where.", Needs.RUNNING, "paused") { it.pause() },
+    ControlTool(host, "stop_debugging", "Stops a debug session and the program it runs.", Needs.ANY, "paused") { it.stop() },
+)
+
+private class EvaluateTool(host: ChatIdeHost) : IdeTool(host, listOf(
+    Arg("expression", ArgType.STRING, "The expression, in the program's language."),
+    SESSION_ARG, FRAME_ARG, DEPTH_ARG,
+)) {
+    override val name = "evaluate"
+    override val description =
+        "Evaluates an expression in a frame of a paused debug session, as the debugger's Evaluate dialog does, and shows " +
+            "the result with nested values opened to depth. It can call functions and change the program's state."
+
+    override fun run(args: JsonObject): ToolOutput {
+        val sessions = DebugSessions(host)
+        val deadline = Deadline(TOOL_TIMEOUT_MS)
+        val expression = args.string("expression")
+        val frame = sessions.frameAt(sessions.paused(args.optionalString("session")), args.frameIndex(), deadline)
+        val value = sessions.evaluate(frame, expression, deadline)
+        return ToolOutput(DebugReport.variable(ValueReader(deadline).read(Entry(expression, value, value), args.depth())))
     }
 }

@@ -4,7 +4,9 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import tether.cli.ToolOutput
 import tether.ide.tools.ChatIdeHost
 import java.util.concurrent.Callable
@@ -33,6 +35,11 @@ class DebuggerToolsTest : BasePlatformTestCase() {
     fun testFramesAndVariablesNeedASession() {
         assertNeedsASession("stack_frames")
         assertNeedsASession("variables")
+    }
+
+    fun testControlToolsAndEvaluateNeedASession() {
+        for (name in listOf("resume", "step_over", "step_into", "step_out", "pause", "stop_debugging")) assertNeedsASession(name)
+        assertNeedsASession("evaluate", buildJsonObject { put("expression", JsonPrimitive("1 + 1")) })
     }
 
     fun testTheDebuggerToolsAreLentWithTheOtherIdeTools() {

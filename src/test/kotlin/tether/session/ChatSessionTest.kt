@@ -1608,6 +1608,17 @@ class ChatSessionTest {
         assertEquals(SessionState.RUNNING, s.state)
     }
 
+    @Test fun theNoticeOfAModelSwitchLeavesTheChatIdle() {
+        val s = session()
+        answerInit()
+        s.setModel("sonnet")
+        conn.emit(Fx.replayedPrompt("<local-command-stdout>Set model to `sonnet (claude-sonnet-5-5)`</local-command-stdout>", "notice-2"))
+        assertTrue(listener.items.filterIsInstance<ChatItem.UserText>().isEmpty())
+        assertEquals(SessionState.IDLE, s.state)
+        s.send("next")
+        assertEquals(listOf("next"), conn.userMessages())
+    }
+
     @Test fun aPromptFromElsewhereWrappedInATagIsShown() {
         session()
         answerInit()

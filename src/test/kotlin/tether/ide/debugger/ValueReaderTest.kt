@@ -7,6 +7,7 @@ import com.intellij.xdebugger.frame.XValueChildrenList
 import com.intellij.xdebugger.frame.XValueGroup
 import com.intellij.xdebugger.frame.XValueNode
 import com.intellij.xdebugger.frame.XValuePlace
+import com.intellij.xdebugger.frame.presentation.XValuePresentation
 import com.intellij.xdebugger.impl.ui.XDebuggerUIConstants
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,6 +41,13 @@ class ValueReaderTest {
                 node.setPresentation(null, "Foo", real, false)
             }.start()
         }
+    }
+
+    /** A string value rendered through the debugger's string renderer. */
+    private class StringValue(private val text: String) : XValue() {
+        override fun computePresentation(node: XValueNode, place: XValuePlace) = node.setPresentation(null, object : XValuePresentation() {
+            override fun renderValue(renderer: XValueTextRenderer) = renderer.renderStringValue(text)
+        }, false)
     }
 
     /** Never answers, and keeps the node it was handed so a test can ask whether the reader gave up on it. */
@@ -164,4 +172,8 @@ class ValueReaderTest {
         assertFalse(thread.isAlive)
     }
 
+    @Test fun stringsAreQuotedAndEscapedOntoOneLine() {
+        val value = StringValue("a\\b \"c\"\nd\re")
+        assertEquals("\"a\\\\b \\\"c\\\"\\nd\\re\"", reader().read(Entry("s", value, value), 0).value)
+    }
 }

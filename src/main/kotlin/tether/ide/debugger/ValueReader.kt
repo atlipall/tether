@@ -162,16 +162,20 @@ internal class ValueReader(
     private fun render(presentation: XValuePresentation): String = buildString {
         presentation.renderValue(object : XValuePresentation.XValueTextRenderer {
             override fun renderValue(value: String) { append(value) }
-            override fun renderStringValue(value: String) { append('"').append(value).append('"') }
+            override fun renderStringValue(value: String) { append(quoted(value)) }
             override fun renderNumericValue(value: String) { append(value) }
             override fun renderKeywordValue(value: String) { append(value) }
             override fun renderValue(value: String, key: TextAttributesKey) { append(value) }
-            override fun renderStringValue(value: String, additionalSpecialCharsToHighlight: String?, maxLength: Int) { append('"').append(value).append('"') }
+            override fun renderStringValue(value: String, additionalSpecialCharsToHighlight: String?, maxLength: Int) { append(quoted(value)) }
             override fun renderComment(comment: String) { append(' ').append(comment) }
             override fun renderSpecialSymbol(symbol: String) { append(symbol) }
             override fun renderError(error: String) { append(error) }
         })
     }
+
+    /** [value] in double quotes, with backslashes, quotes and line breaks escaped so a string stays on one line. */
+    private fun quoted(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
 
     /**
      * [future]'s value, or [otherwise] when it has none within [perValueMs], by the deadline, or before [stillValid]

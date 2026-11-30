@@ -230,10 +230,27 @@ class ChatSession(
     private var seq = 0
     private var interruptRequested = false
     /**
-     * A queued message, its line for the CLI's stdin (image bytes live only here until sent) and its images' files,
-     * kept for [imageFile] once it goes out.
+     * A queued message as the queue shows it, what [send] was given for it (its images' files are kept for [imageFile]
+     * once it goes out) and its line for the CLI's stdin.
      */
-    private class Queued(val shown: QueuedMessage, val line: String, val files: List<String>, val uuid: String)
+    private class Queued(val shown: QueuedMessage, val prompt: Prompt, val line: String, val uuid: String)
+
+    /** What [send] was given for one message, kept so [retry] can send it again. */
+    private class Prompt(
+        val text: String, val prefix: String?, val images: List<Image>, val thumbs: List<String>, val files: List<String>,
+    )
+
+    /**
+     * The prompt of the latest turn to go out, kept while [retry] may send it again: until that turn ends, and after it
+     * only when it failed on a problem that offers [ProblemAction.RETRY], as its images can be large.
+     */
+    private var lastPrompt: Prompt? = null
+
+    /**
+     * An API error the CLI reported in the running turn, held back until the turn's end: a turn that fails on it shows
+     * it as its result's [TurnProblem], and one that carries on shows it as the text it was.
+     */
+    private var pendingError: CliEvent.ApiError? = null
     /** Messages waiting for the running turn to end, oldest first. */
     private val queue = ArrayDeque<Queued>()
     private val toolCalls = HashMap<String, ChatItem.ToolCall>()
@@ -369,7 +386,9 @@ class ChatSession(
             val payload = listOfNotNull(prefix?.takeIf { it.isNotBlank() }, text.takeIf { it.isNotEmpty() }).joinToString("\n\n")
             val uuid = UUID.randomUUID().toString()
             val line = CliMessages.userContent(payload, images, uuid)
+            val prompt = Prompt(text, prefix, images, thumbs, files)
             if (state == SessionState.IDLE) {
+                lastPrompt = prompt
                 val item = ChatItem.UserText(nextId("user"), text, thumbs)
                 imageFiles.keep(item.id, files)
                 anchors[item.id] = lastAnswer
@@ -378,9 +397,17 @@ class ChatSession(
                 beginRunning(Activity.Starting)
                 reportActivity()
             } else {
-                queue.addLast(Queued(QueuedMessage(nextId("queued"), text, thumbs), line, files, uuid))
+                queue.addLast(Queued(QueuedMessage(nextId("queued"), text, thumbs), prompt, line, uuid))
                 notifyQueue()
             }
+        }
+    }
+
+    /** Sends the latest turn's prompt again, as it was first sent; ignored while a turn runs or before any has. */
+    override fun retry() {
+        synchronized(lock) {
+            val prompt = lastPrompt.takeIf { state == SessionState.IDLE } ?: return
+            send(prompt.text, prompt.prefix, prompt.images, prompt.thumbs, prompt.files)
         }
     }
 
@@ -643,6 +670,7 @@ class ChatSession(
         generation++
         connection?.stop()
         forgetProcess()
+        lastPrompt = null
         lastAnswer = at
         fork = if (at != null) Fork(from!!, at) else null
         sessionId = null
@@ -735,7 +763,7 @@ class ChatSession(
                 phase = Activity.Writing
                 reportActivity()
             }
-            is CliEvent.MessageStart -> onMessageStart()
+            is CliEvent.MessageStart -> { showPendingError(); onMessageStart() }
             is CliEvent.BackgroundTasks -> {
                 backgroundTasks = event.tasks
                 reportProcesses()
@@ -744,6 +772,7 @@ class ChatSession(
             is CliEvent.ThinkingStart -> { phase = Activity.Thinking; reportActivity() }
             is CliEvent.BlockStop -> streamed.remove("${event.messageId}:${event.index}")?.let { emit(it.copy(streaming = false)) }
             is CliEvent.AssistantText -> onAssistantText(event)
+            is CliEvent.ApiError -> { showPendingError(); pendingError = event }
             is CliEvent.AssistantMessage -> lastAnswer = event.uuid
             is CliEvent.ToolUse -> onToolUse(event)
             is CliEvent.TaskStarted ->
@@ -808,6 +837,7 @@ class ChatSession(
 
     /** A subagent's messages arrive whole; the main conversation's are streamed, so one is shown here only when no deltas came for it. */
     private fun onAssistantText(event: CliEvent.AssistantText) {
+        if (event.parentId == null) showPendingError()
         when {
             event.parentId != null -> emit(ChatItem.AssistantText(nextId("text"), event.text, false, cardOf(event.parentId)))
             event.messageId !in streamedMessages -> emit(ChatItem.AssistantText(nextId("text"), event.text, false, commandOutput = event.commandOutput))
@@ -817,6 +847,7 @@ class ChatSession(
     /** Shows the tool call; the activity strip follows only the main conversation's tools, a subagent's show in its card. */
     private fun onToolUse(event: CliEvent.ToolUse) {
         if (event.parentId != null && event.name == HANDBACK) return
+        if (event.parentId == null) showPendingError()
         val base = toolCalls[event.toolUseId]
             ?: ChatItem.ToolCall(event.toolUseId, event.name, event.input, null, ToolStatus.RUNNING, null, null, false)
         upsertTool(base.copy(
@@ -1072,13 +1103,16 @@ class ChatSession(
         pendingPermissions.clear()
         runningTools.clear()
         phase = null
+        val problem = problemOf(event).takeUnless { interruptRequested }
+        if (problem == null) showPendingError() else pendingError = null
+        if (problem?.kind?.actions?.contains(ProblemAction.RETRY) != true) lastPrompt = null
         if (interruptRequested) {
             interruptRequested = false
             turnEdits.clear()
             emit(ChatItem.Notice(nextId("notice"), "Interrupted", isError = false))
         } else {
             val text = if (event.isError) event.text ?: event.errors.joinToString("\n") else null
-            val result = ChatItem.TurnResult(nextId("result"), event.isError, text, event.durationMs, event.costUsd)
+            val result = ChatItem.TurnResult(nextId("result"), event.isError, text, event.durationMs, event.costUsd, problem = problem)
             emit(result)
             addEditedFiles(result, turnEdits.take())
         }
@@ -1087,15 +1121,30 @@ class ChatSession(
         if (next != null) {
             notifyQueue()
             val item = ChatItem.UserText(nextId("user"), next.shown.text, next.shown.images)
-            imageFiles.keep(item.id, next.files)
+            imageFiles.keep(item.id, next.prompt.files)
             anchors[item.id] = lastAnswer
             emit(item)
+            lastPrompt = next.prompt
             sendPrompt(next.line, next.uuid)
             beginRunning(Activity.Starting)
         } else {
             setState(SessionState.IDLE)
         }
         reportActivity()
+    }
+
+    /** What failed turn [result] ran into, when the turn's held-back API error is one Tether recognises. */
+    private fun problemOf(result: CliEvent.Result): TurnProblem? {
+        val error = pendingError?.takeIf { result.isError } ?: return null
+        val kind = ProblemKind.of(error.code) ?: return null
+        return TurnProblem(kind, error.text.ifEmpty { result.text.orEmpty() })
+    }
+
+    /** Shows the held-back API error as the text it was, now that the turn has carried on past it (see [pendingError]). */
+    private fun showPendingError() {
+        val error = pendingError ?: return
+        pendingError = null
+        if (error.messageId !in streamedMessages && error.text.isNotEmpty()) emit(ChatItem.AssistantText(nextId("text"), error.text, false))
     }
 
     /** Re-sends [result] with the files the turn edited; the disk reads and diffs run in [background], off the lock. */
@@ -1124,6 +1173,7 @@ class ChatSession(
      * is re-emitted as finished.
      */
     private fun forgetProcess() {
+        showPendingError()
         connection = null
         interruptRequested = false
         streamed.values.forEach { emit(it.copy(streaming = false)) }

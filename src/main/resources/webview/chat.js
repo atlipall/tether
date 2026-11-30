@@ -188,7 +188,7 @@
         case 'reset':
           items.clear(); childBoxes.clear(); waitingFor.clear(); waitingOn.clear(); parentOf.clear(); reports.clear();
           sentText = takenBack = null;
-          stubs.clear(); dismissed.clear(); stopping.clear();
+          stubs.clear(); dismissed.clear(); stopping.clear(); retiredProblems.clear(); problemActions.clear();
           turnOf.clear(); revealed.clear(); turn = 0; agentsCollapsed = false;
           logContent.textContent = '';
           tasksEl.querySelectorAll(':scope > .agent').forEach((el) => el.remove());
@@ -329,7 +329,7 @@
     const parentId = typeof item.parentId === 'string' && item.parentId ? item.parentId : null;
     if (parentId) parentOf.set(item.id, parentId); else parentOf.delete(item.id);
     const pinned = !parentId && isAgentCall(item);
-    if (item.kind === 'user' && !el.isConnected) startTurn();
+    if (item.kind === 'user' && !el.isConnected) { retireProblems(); startTurn(); }
     if (pinned) placeStub(item);
     const startsAgent = pinned && !turnOf.has(item.id);
     if (startsAgent) turnOf.set(item.id, turn);
@@ -1111,20 +1111,63 @@
   const TURN_FILES_SHOWN = 5;
   const turnFilesLabel = (all, count) => all ? 'Show fewer' : 'Show all ' + count + ' files';
 
+  /** The labels of a problem card's actions; the first one the card offers is its default button. */
+  const PROBLEM_ACTIONS = { signIn: 'Sign In\u2026', retry: 'Try Again' };
+
+  /**
+   * Results whose problem cards no longer offer their actions: a later message has gone out, so trying again or
+   * signing in would no longer be about that turn.
+   */
+  const retiredProblems = new Set();
+
+  /** The action rows problem cards show now, by result id, so retiring them needs no search of the log. */
+  const problemActions = new Map();
+
+  /** Takes the actions off every problem card shown so far; called when a new message starts a turn. */
+  function retireProblems() {
+    problemActions.forEach((actions, id) => { retiredProblems.add(id); actions.remove(); });
+    problemActions.clear();
+  }
+
+  /**
+   * The card of a turn that failed on an error Tether recognises: a title and what to do, buttons for the actions it
+   * offers while it is the latest turn, and the CLI's own words under Details when the body put them differently.
+   */
+  function problemCard(id, p) {
+    const actions = (Array.isArray(p.actions) ? p.actions : []).filter((a) => PROBLEM_ACTIONS[a]);
+    const card = h('div', { class: 'problem', role: 'alert', 'data-result': id },
+      glyph('alert'),
+      h('div', { class: 'problem-title' }, String(p.title || 'This turn failed')),
+      h('div', { class: 'problem-body' }, withLinks(String(p.body || ''))));
+    if (actions.length && !retiredProblems.has(id)) {
+      const row = h('div', { class: 'problem-actions' }, ...actions.map((a, i) =>
+        h('button', { class: i === 0 ? 'primary' : null, 'data-action': 'problem', 'data-problem': a }, PROBLEM_ACTIONS[a])));
+      problemActions.set(id, row);
+      card.append(row);
+    }
+    if (p.details) card.append(h('details', { class: 'problem-details' }, h('summary', null, 'Details'), h('pre', null, String(p.details))));
+    return card;
+  }
+
   function renderResult(el, r) {
-    el.className = 'msg result' + (r.isError ? ' error' : '');
+    el.className = 'msg result' + (r.isError ? ' error' : '') + (r.problem ? ' has-problem' : '');
     const files = Array.isArray(r.files) ? r.files : [];
     const line = h('div', { class: 'result-line' });
-    if (r.isError) line.append(withLinks(r.text || 'This turn failed.'));
+    if (r.problem) el.append(problemCard(r.id, r.problem));
+    else if (r.isError) line.append(withLinks(r.text || 'This turn failed.'));
     else {
       const parts = [];
       if (r.durationMs != null) parts.push((r.durationMs / 1000).toFixed(1) + 's');
       line.textContent = 'Done' + (parts.length ? ' · ' + parts.join(' · ') : '');
     }
+    if (!files.length) {
+      if (!r.problem) el.append(line);
+      return;
+    }
     el.append(line);
-    if (!files.length) return;
     const sum = (key) => files.reduce((n, f) => n + (Number(f[key]) || 0), 0);
-    line.append(' · ', files.length + (files.length === 1 ? ' file' : ' files') + ' changed ',
+    if (line.textContent) line.append(' · ');
+    line.append(files.length + (files.length === 1 ? ' file' : ' files') + ' changed ',
       lineCounts(sum('added'), sum('removed')), ' · ',
       h('button', { class: 'link', 'data-action': 'turnChanges', 'data-id': r.id }, 'View all changes'));
     const all = files.length <= TURN_FILES_SHOWN || expandedTools.has(r.id);
@@ -2078,6 +2121,7 @@
     if (!trusted.has(b)) return;
     const action = b.dataset.action;
     if (action === 'diff') send({ type: 'openDiff', toolUseId: b.dataset.id });
+    else if (action === 'problem' && PROBLEM_ACTIONS[b.dataset.problem]) send({ type: 'problemAction', action: b.dataset.problem });
     else if (action === 'turnFiles') toggleTurnFiles(b);
     else if (action === 'turnDiff') openTurnDiff(b);
     else if (action === 'turnChanges') send({ type: 'openTurnChanges', id: b.dataset.id });

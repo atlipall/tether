@@ -14,6 +14,8 @@
     <depends optional="true" config-file="tether-javascript.xml">JavaScript</depends>
     <!-- "Send Failures to Tether" in the test runner. -->
     <depends optional="true" config-file="tether-tests.xml">intellij.testRunner.plugin</depends>
+    <!-- "Sign In…" on a failed turn's card opens a terminal tab; without it the command is copied instead. -->
+    <depends optional="true" config-file="tether-terminal.xml">org.jetbrains.plugins.terminal</depends>
 
     <extensionPoints>
         <extensionPoint qualifiedName="local.tether.problemSource" interface="tether.ide.tools.ProblemSource" dynamic="true"/>

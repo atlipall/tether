@@ -130,6 +130,22 @@ class ChatBridgeTest : BasePlatformTestCase() {
         assertEquals(listOf(chat), shown)
     }
 
+    fun testSignInStartsForThisChat() {
+        val signedIn = mutableListOf<Chat>()
+        bridge.signIn = { signedIn += it }
+        bridge.handle("""{"type":"problemAction","action":"signIn"}""")
+        assertEquals(listOf(chat), signedIn)
+    }
+
+    fun testRetrySendsThisChatsLastPromptAgain() {
+        chat.start()
+        bridge.handle("""{"type":"ready"}""")
+        bridge.handle("""{"type":"send","text":"hello"}""")
+        connections[0].emit(Fx.apiErrorText("overloaded"), Fx.apiErrorResult())
+        bridge.handle("""{"type":"problemAction","action":"retry"}""")
+        assertEquals(2, connections[0].userMessages().count { it.endsWith("hello") })
+    }
+
     fun testATurnsFileOpensItsDiffsAtThatFile() {
         val a = java.io.File.createTempFile("turn-a", ".txt").apply { writeText("2\n"); deleteOnExit() }
         val b = java.io.File.createTempFile("turn-b", ".txt").apply { writeText("2\n"); deleteOnExit() }

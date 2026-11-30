@@ -540,6 +540,64 @@ class ChatSessionTest {
         assertEquals("[ede_diagnostic] result_type=user", r.text)
     }
 
+    @Test fun turnThatFailsOnARecognisedApiErrorShowsItAsAProblemInsteadOfText() {
+        val s = session()
+        s.send("x")
+        conn.emit(Fx.apiErrorText("authentication_failed"), Fx.apiErrorResult())
+        val r = listener.latest<ChatItem.TurnResult>()
+        assertEquals(TurnProblem(ProblemKind.SIGNED_OUT, Fx.AUTH_FAILED), r.problem)
+        assertTrue(listener.items.none { it is ChatItem.AssistantText && it.text == Fx.AUTH_FAILED })
+    }
+
+    @Test fun unrecognisedApiErrorStaysText() {
+        val s = session()
+        s.send("x")
+        conn.emit(Fx.apiErrorText("model_not_found", "No such model"), Fx.apiErrorResult("No such model"))
+        assertNull(listener.latest<ChatItem.TurnResult>().problem)
+        assertTrue(listener.items.any { it is ChatItem.AssistantText && it.text == "No such model" })
+    }
+
+    @Test fun apiErrorInATurnThatCarriesOnIsShownAsText() {
+        val s = session()
+        s.send("x")
+        conn.emit(Fx.apiErrorText("overloaded", "Overloaded, retrying"), Fx.assistantText("m2", "DONE"), Fx.result())
+        assertEquals(listOf("Overloaded, retrying", "DONE"), listener.items.filterIsInstance<ChatItem.AssistantText>().map { it.text })
+        assertNull(listener.latest<ChatItem.TurnResult>().problem)
+    }
+
+    @Test fun retrySendsTheLatestPromptAgain() {
+        val s = session()
+        s.send("hello")
+        conn.emit(Fx.apiErrorText("overloaded"), Fx.apiErrorResult())
+        s.retry()
+        assertEquals(listOf("hello", "hello"), conn.userMessages())
+        assertEquals(SessionState.RUNNING, s.state)
+    }
+
+    @Test fun retryIsNotOfferedAfterATurnThatSucceeded() {
+        val s = session()
+        s.send("hello")
+        conn.emit(Fx.result())
+        s.retry()
+        assertEquals(listOf("hello"), conn.userMessages())
+    }
+
+    @Test fun interruptedTurnShowsItsApiErrorAsText() {
+        val s = session()
+        s.send("x")
+        s.interrupt()
+        conn.emit(Fx.apiErrorText("overloaded", "Overloaded"), Fx.apiErrorResult("Overloaded"))
+        assertTrue(listener.items.any { it is ChatItem.AssistantText && it.text == "Overloaded" })
+        assertTrue(listener.items.none { it is ChatItem.TurnResult && it.problem != null })
+    }
+
+    @Test fun retryIsIgnoredWhileATurnRuns() {
+        val s = session()
+        s.send("hello")
+        s.retry()
+        assertEquals(listOf("hello"), conn.userMessages())
+    }
+
     // --- tools and permissions ---
 
     @Test fun permissionRequestMarksToolAndState() {

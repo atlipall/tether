@@ -38,6 +38,9 @@ interface AgentSession {
     /** Tool call [id] as last shown, or null when this session has none by that id. */
     fun toolCall(id: String): ChatItem.ToolCall?
 
+    /** Sends the latest turn's prompt again, e.g. after it failed; ignored while a turn runs and by agents without it. */
+    fun retry() {}
+
     /** Takes queued message [id] out of the queue without sending it; null when it is not queued (any more). */
     fun unqueue(id: String): QueuedMessage?
 

@@ -70,10 +70,14 @@ sealed interface ChatItem {
         /** The answers an ACP agent offers for its permission request; empty shows Claude's Allow / Deny buttons. */
         val choices: List<Choice> = emptyList(),
     ) : ChatItem
-    /** The end of a turn; [files] are those its edit tools and Bash calls changed, in the order it first changed them. */
+    /**
+     * The end of a turn; [files] are those its edit tools and Bash calls changed, in the order it first changed them.
+     * [problem] is set when the turn failed on an error Tether recognises, and is then shown in place of [text].
+     */
     data class TurnResult(
         override val id: String, val isError: Boolean, val text: String?, val durationMs: Long?, val costUsd: Double?,
         val files: List<TurnFile> = emptyList(),
+        val problem: TurnProblem? = null,
     ) : ChatItem
     data class Notice(override val id: String, val text: String, val isError: Boolean) : ChatItem
 }
@@ -127,6 +131,7 @@ fun ChatItem.toJson(): JsonObject = buildJsonObject {
             put("text", item.text)
             put("durationMs", item.durationMs)
             put("costUsd", item.costUsd)
+            item.problem?.let { put("problem", it.toJson()) }
             if (item.files.isNotEmpty()) put("files", buildJsonArray {
                 for (f in item.files) add(buildJsonObject {
                     put("path", f.path); put("added", f.added); put("removed", f.removed); put("isNew", f.isNew)
@@ -140,4 +145,15 @@ fun ChatItem.toJson(): JsonObject = buildJsonObject {
 fun Choice.toJson(): JsonObject = buildJsonObject {
     put("id", id)
     put("label", label)
+}
+
+/**
+ * The card's content: its [ProblemKind.title], a body of the advice or else the CLI's own message, the CLI's message
+ * under `details` when the advice took its place, and the ids of its [ProblemAction]s.
+ */
+private fun TurnProblem.toJson(): JsonObject = buildJsonObject {
+    put("title", kind.title)
+    put("body", kind.advice ?: cliText)
+    if (kind.advice != null && cliText.isNotBlank()) put("details", cliText)
+    put("actions", buildJsonArray { kind.actions.forEach { add(JsonPrimitive(it.id)) } })
 }

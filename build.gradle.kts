@@ -31,6 +31,7 @@ dependencies {
         bundledPlugin("com.intellij.modules.jcef")
         bundledPlugin("JavaScript")
         bundledPlugin("intellij.testRunner.plugin")
+        bundledPlugin("org.jetbrains.plugins.terminal")
         bundledModule("intellij.platform.vcs.impl")
         testFramework(TestFrameworkType.Platform)
     }

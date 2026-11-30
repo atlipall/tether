@@ -11,6 +11,7 @@ import tether.cli.parseJsonObject
 import tether.cli.str
 import tether.git.PullRequest
 import tether.ide.BranchGuard
+import tether.ide.ClaudeSignIn
 import tether.ide.CheckoutDiff
 import tether.ide.FileFinder
 import tether.ide.FileLinker
@@ -32,6 +33,7 @@ import tether.session.ChatItem
 import tether.session.Choice
 import tether.session.FileDiff
 import tether.session.PermissionDecision
+import tether.session.ProblemAction
 import tether.session.QuestionAnswer
 import tether.session.QueuedMessage
 import tether.session.RemoteControl
@@ -93,6 +95,11 @@ class ChatBridge(
 
     /** Opens a file in the editor, as a file link does. Tests replace it. */
     internal var openInEditor: (VirtualFile) -> Unit = { OpenFileDescriptor(project, it).navigate(true) }
+
+    /** Signs Claude Code in again from the chat's folder (see [ClaudeSignIn]). Tests replace it. */
+    internal var signIn: (Chat) -> Unit = { chat ->
+        ClaudeSignIn.start(project, chat.session.cwd) { chat.session.notice(it, isError = false) }
+    }
 
     /** Opens the checkout's changes (see [CheckoutDiff]). Tests replace it. */
     internal var showChanges: (Chat) -> Unit = { CheckoutDiff.show(project, it) }
@@ -194,6 +201,11 @@ class ChatBridge(
             "queueEdit" -> msg.str("id")?.let(chat::editQueued)
             "queueRemove" -> msg.str("id")?.let(session::unqueue)
             "restart" -> session.restart()
+            "problemAction" -> when (ProblemAction.entries.firstOrNull { it.id == msg.str("action") }) {
+                ProblemAction.RETRY -> session.retry()
+                ProblemAction.SIGN_IN -> signIn(chat)
+                null -> Unit
+            }
             "openFile" -> msg.str("target")?.let { linker.open(it, msg.long("line")?.toInt()) }
             "showChanges" -> showChanges(chat)
             "switchBranch" -> branches.switch(chat)

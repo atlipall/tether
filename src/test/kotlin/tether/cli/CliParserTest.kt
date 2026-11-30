@@ -89,6 +89,20 @@ class CliParserTest {
         assertTrue(CliParser.parse(Fx.subagentText("toolu_1", "m2", "hi")).none { it is CliEvent.AssistantMessage })
     }
 
+    @Test fun assistantMessageWithAnErrorCodeIsAnApiError() {
+        assertEquals(
+            listOf(CliEvent.ApiError("err-1", "authentication_failed", Fx.AUTH_FAILED)),
+            blocks(Fx.apiErrorText("authentication_failed")),
+        )
+    }
+
+    @Test fun subagentErrorStaysText() {
+        assertEquals(
+            listOf(CliEvent.AssistantText("err-1", Fx.AUTH_FAILED, "toolu_1")),
+            blocks(Fx.apiErrorText("authentication_failed", parent = "toolu_1")),
+        )
+    }
+
     @Test fun assistantTextAndToolUse() {
         assertEquals(CliEvent.AssistantText("m1", "DONE"), blocks(Fx.assistantText("m1", "DONE")).single())
         val tool = blocks(Fx.toolUse("m1", "t1", "Write", """{"file_path":"/p/a.txt","content":"hi"}""")).single() as CliEvent.ToolUse

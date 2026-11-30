@@ -18,6 +18,16 @@ class ChatItemTest {
         """{"id":"a1","kind":"assistant","text":"x","streaming":true}""",
         ChatItem.AssistantText("a1", "x", true).toJson().toString())
 
+    @Test fun resultWithAProblemCarriesItsCard() = assertEquals(
+        """{"id":"r1","kind":"result","isError":true,"text":"raw","durationMs":null,"costUsd":null,"problem":""" +
+            """{"title":"Claude is overloaded","body":"${ProblemKind.OVERLOADED.advice}","details":"raw","actions":["retry"]}}""",
+        ChatItem.TurnResult("r1", true, "raw", null, null, problem = TurnProblem(ProblemKind.OVERLOADED, "raw")).toJson().toString())
+
+    @Test fun problemWithoutAdviceShowsTheClisWordsAsItsBody() = assertEquals(
+        """{"title":"You've reached your usage limit","body":"Resets at 5pm","actions":["retry"]}""",
+        ChatItem.TurnResult("r1", true, "x", null, null, problem = TurnProblem(ProblemKind.USAGE_LIMIT, "Resets at 5pm"))
+            .toJson()["problem"].toString())
+
     @Test fun tool() {
         val input = buildJsonObject { put("file_path", JsonPrimitive("/p/a.ts")) }
         assertEquals(

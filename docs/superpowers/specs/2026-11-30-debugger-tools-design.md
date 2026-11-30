@@ -52,13 +52,13 @@ New package `tether.ide.debugger`:
   "not paused" into a `ToolUnavailable` with a clear message.
 - **`StopWaiter`** registers an `XDebugSessionListener` *before* the control call (`resume()`, a step, or the launch),
   so a stop that happens before the wait begins is not missed. It then waits on a future until the session pauses or
-  stops, or the deadline passes, and returns `Stopped(position, reason)` (breakpoint, step or exception),
+  stops, or the deadline passes, and returns `PAUSED` (reported as `breakpoint` at an enabled line breakpoint, `step` after a step, `paused` otherwise, including exceptions),
   `Ended(exitCode)` or `StillRunning`. The listener is removed afterwards.
 - **`ValueReader`** turns the callback-based tree (`XStackFrame.computeChildren`, `XValue.computePresentation`,
   `XCompositeNode`) into `Frame(file, line, method)` and `Var(name, type, value, children)`. It waits on each callback
-  with the shared deadline, applies the limits below, and doesn't open a value it has already shown, so
+  with the shared deadline, applies the limits below, and stops at the depth cap, so
   self-referencing objects don't loop.
-- **`DebuggerTools.kt`** holds the tools, built on `IdeTool` and `WriteTool`. The ones that don't ask set
+- **`DebuggerTools.kt`** holds the tools, built on `IdeTool`. The ones that don't ask set
   `readOnly = true`. `ChatIdeHost.tools` adds `debuggerTools(this)` next to `readTools` and `writeTools`, under the same
   IDE tools setting.
 

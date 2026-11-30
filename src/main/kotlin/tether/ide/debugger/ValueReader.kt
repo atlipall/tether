@@ -91,6 +91,7 @@ internal class ValueReader(private val deadline: Deadline, private val perValueM
                 if (last) done.complete("")
             }
 
+            @Suppress("OVERRIDE_DEPRECATION")
             override fun tooManyChildren(remaining: Int) {
                 more.set(remaining)
                 done.complete("")

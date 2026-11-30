@@ -57,7 +57,7 @@ class ValueReaderTest {
         var current: Var? = reader().read(Entry("head", node, node), MAX_DEPTH)
         while (current?.children != null) {
             levels++
-            current = current.children!!.vars.single()
+            current = current.children.vars.single()
         }
         assertEquals(MAX_DEPTH, levels)
     }

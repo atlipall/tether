@@ -1,9 +1,14 @@
 package tether.ide.debugger
 
+import com.intellij.execution.ProgramRunnerUtil
+import com.intellij.execution.RunnerAndConfigurationSettings
+import com.intellij.execution.executors.DefaultDebugExecutor
 import com.intellij.openapi.util.Key
 import com.intellij.ui.SimpleColoredText
+import com.intellij.xdebugger.XDebugProcess
 import com.intellij.xdebugger.XDebugSession
 import com.intellij.xdebugger.XDebuggerManager
+import com.intellij.xdebugger.XDebuggerManagerListener
 import com.intellij.xdebugger.XSourcePosition
 import com.intellij.xdebugger.evaluation.XDebuggerEvaluator
 import com.intellij.xdebugger.frame.XExecutionStack
@@ -53,6 +58,29 @@ internal class DebugSessions(private val host: ChatIdeHost) {
 
     /** Remembers, on the session's process, that debug_run started [session]. */
     fun markStartedByClaude(session: XDebugSession) = session.debugProcess.processHandler.putUserData(STARTED_BY_CLAUDE, true)
+
+    /**
+     * Starts [settings] under the debugger, as the IDE's Debug button does, and answers its new session. The listener
+     * is attached before the start, so the session is not missed however fast it comes.
+     *
+     * @throws ToolUnavailable when no session for it starts by [deadline] (it can't be debugged, or a build before it is slow).
+     */
+    fun launch(settings: RunnerAndConfigurationSettings, deadline: Deadline): XDebugSession {
+        val started = CompletableFuture<XDebugSession>()
+        val connection = host.project.messageBus.connect()
+        try {
+            connection.subscribe(XDebuggerManager.TOPIC, object : XDebuggerManagerListener {
+                override fun processStarted(debugProcess: XDebugProcess) {
+                    if (debugProcess.session.runProfile?.name == settings.configuration.name) started.complete(debugProcess.session)
+                }
+            })
+            val executor = DefaultDebugExecutor.getDebugExecutorInstance()
+            deadline.onEdt(host.project) { ProgramRunnerUtil.executeConfiguration(settings, executor) }
+            return deadline.await(started, "Starting '${settings.name}' under the debugger")
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     /** One line per session: its name, whether it is current or Claude started it, and whether it runs, is paused (where) or ended. */
     fun status(): String {

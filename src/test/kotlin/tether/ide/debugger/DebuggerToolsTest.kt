@@ -45,4 +45,20 @@ class DebuggerToolsTest : BasePlatformTestCase() {
     fun testTheDebuggerToolsAreLentWithTheOtherIdeTools() {
         assertTrue(host().tools.map { it.name }.containsAll(listOf("debug_status", "set_breakpoint", "variables")))
     }
+
+    fun testDebugRunNamesTheConfigurationsThatExist() {
+        val out = call("debug_run", buildJsonObject { put("configuration", JsonPrimitive("nope")) })
+        assertTrue(out.isError)
+        assertEquals("No run configuration named 'nope'. There are: none.", out.text)
+    }
+
+    fun testReadingAndBreakpointsAreAllowedAndTheRestAsk() {
+        val tools = debuggerTools(host())
+        assertEquals(
+            setOf("debug_status", "list_breakpoints", "set_breakpoint", "remove_breakpoint", "stack_frames", "variables"),
+            tools.filter { it.readOnly }.map { it.name }.toSet())
+        assertEquals(
+            setOf("debug_run", "resume", "step_over", "step_into", "step_out", "pause", "stop_debugging", "evaluate"),
+            tools.filterNot { it.readOnly }.map { it.name }.toSet())
+    }
 }

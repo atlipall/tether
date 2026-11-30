@@ -1,5 +1,6 @@
 package tether.ide.debugger
 
+import com.intellij.execution.RunManager
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.xdebugger.XDebugSession
@@ -27,8 +28,33 @@ private val TIMEOUT_ARG = Arg("timeout_seconds", ArgType.INTEGER, "How long to w
 /** The debugger tools: reading and breakpoints are allowed without asking; running, stepping and evaluating ask. */
 internal fun debuggerTools(host: ChatIdeHost): List<McpTool> = listOf(
     DebugStatusTool(host), ListBreakpointsTool(host), SetBreakpointTool(host), RemoveBreakpointTool(host),
-    StackFramesTool(host), VariablesTool(host), EvaluateTool(host),
+    StackFramesTool(host), VariablesTool(host), DebugRunTool(host), EvaluateTool(host),
 ) + controlTools(host)
+
+/** The tool that starts a run configuration under the debugger and waits for the program's first stop or end. */
+private class DebugRunTool(host: ChatIdeHost) : IdeTool(host, listOf(
+    Arg("configuration", ArgType.STRING, "The run configuration's name, as the IDE's run configuration list shows it."),
+    TIMEOUT_ARG,
+)) {
+    override val name = "debug_run"
+    override val description =
+        "Starts one of the project's run configurations under the IDE's debugger and waits until the program stops " +
+            "(at a breakpoint, for example) or ends, then says where it stopped. Set breakpoints first. The session " +
+            "shows in the user's Debug tool window."
+
+    override fun run(args: JsonObject): ToolOutput {
+        val configuration = args.string("configuration")
+        val runManager = RunManager.getInstance(host.project)
+        val settings = runManager.findConfigurationByName(configuration) ?: throw ToolUnavailable(
+            "No run configuration named '$configuration'. There are: ${runManager.allSettings.joinToString { "'${it.name}'" }.ifEmpty { "none" }}.")
+        val sessions = DebugSessions(host)
+        val waited = args.waitDeadline()
+        val session = sessions.launch(settings, waited)
+        sessions.markStartedByClaude(session)
+        val outcome = StopWaiter.until(session.watched(), waited)
+        return ToolOutput("Started '${session.sessionName}'.\n" + sessions.report(session, outcome, "paused", waited))
+    }
+}
 
 private fun JsonObject.frameIndex(): Int = (long("frame") ?: 0L).toInt().also { if (it < 0) throw ToolUnavailable("Give frame as 0 or more.") }
 

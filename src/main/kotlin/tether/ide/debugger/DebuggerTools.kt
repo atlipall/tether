@@ -176,7 +176,9 @@ private enum class Needs { PAUSED, RUNNING, ANY }
 
 /**
  * A tool that makes the program move ([act], run on the EDT), then waits until it stops or ends and says where.
- * A pause that is not at a breakpoint is reported as [reason]. It asks for permission: the program runs.
+ * A pause that is not at a breakpoint is reported as [reason]. It asks for permission: the program runs. When the wait
+ * runs out with the session still in the pause it started from, the debugger refused the command (the IDE drops a step
+ * or resume it can't do without saying so), and the tool says so rather than that the program is still running.
  */
 private class ControlTool(
     host: ChatIdeHost,
@@ -195,7 +197,11 @@ private class ControlTool(
             Needs.ANY -> sessions.find(sessionName)
         }
         val waited = args.waitDeadline()
+        val pauseBefore = session.suspendContext
         val outcome = StopWaiter.after(session.watched(), waited) { waited.onEdt(host.project) { act(session) } }
+        if (outcome == WaitOutcome.STILL_RUNNING && pauseBefore != null && session.isSuspended && session.suspendContext === pauseBefore) {
+            throw ToolUnavailable("Session '${session.sessionName}' did not move; the debugger refused the command.")
+        }
         return ToolOutput(sessions.report(session, outcome, reason, waited))
     }
 }

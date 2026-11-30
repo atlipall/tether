@@ -63,7 +63,8 @@ internal class DebugSessions(private val host: ChatIdeHost) {
      * Starts [settings] under the debugger, as the IDE's Debug button does, and answers its new session. The listener
      * is attached before the start, so the session is not missed however fast it comes.
      *
-     * @throws ToolUnavailable when no session for it starts by [deadline] (it can't be debugged, or a build before it is slow).
+     * @throws ToolUnavailable when no session for it starts by [deadline] (it can't be debugged, or a build before it is
+     *   slow), saying it may still be starting and to check with debug_status rather than start it again.
      */
     fun launch(settings: RunnerAndConfigurationSettings, deadline: Deadline): XDebugSession {
         val started = CompletableFuture<XDebugSession>()
@@ -76,7 +77,13 @@ internal class DebugSessions(private val host: ChatIdeHost) {
             })
             val executor = DefaultDebugExecutor.getDebugExecutorInstance()
             deadline.onEdt(host.project) { ProgramRunnerUtil.executeConfiguration(settings, executor) }
-            return deadline.await(started, "Starting '${settings.name}' under the debugger")
+            return try {
+                deadline.await(started, "Starting '${settings.name}' under the debugger")
+            } catch (_: ToolUnavailable) {
+                throw ToolUnavailable(
+                    "No debug session for '${settings.name}' started within ${deadline.seconds} s. It may still be starting " +
+                        "(a build before it can be slow): call debug_status to check on it rather than debug_run again.")
+            }
         } finally {
             connection.disconnect()
         }

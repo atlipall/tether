@@ -11,6 +11,7 @@ import com.intellij.xdebugger.frame.XValueContainer
 import com.intellij.xdebugger.frame.XValueNode
 import com.intellij.xdebugger.frame.XValuePlace
 import com.intellij.xdebugger.frame.presentation.XValuePresentation
+import com.intellij.xdebugger.impl.ui.XDebuggerUIConstants
 import tether.ide.tools.Deadline
 import tether.ide.tools.ToolUnavailable
 import java.util.Collections
@@ -18,6 +19,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import javax.swing.Icon
 
 /** The most levels of nested values a tool opens. */
@@ -30,6 +32,9 @@ internal const val MAX_CHILDREN = 50
 internal const val NO_ANSWER = "(the debugger did not answer)"
 
 private const val PER_VALUE_MS = 5_000L
+
+/** How often a wait for the debugger checks that the read is still valid. */
+private const val VALIDITY_CHECK_MS = 50L
 
 /** A value as the debugger's Variables view shows it; [children] is null when it was not opened. */
 internal data class Var(val name: String, val type: String?, val value: String, val hasChildren: Boolean, val children: Listing? = null)
@@ -47,9 +52,16 @@ private class Shown(val type: String?, val value: String, val hasChildren: Boole
 /**
  * Reads frames' and values' trees from the debugger, which answers through callbacks on its own threads. Each answer
  * is waited for at most [perValueMs], and never past [deadline], so one slow value can't use up a call; a value with no
- * answer reads as [NO_ANSWER]. Blocks the calling thread: call it off the EDT.
+ * answer reads as [NO_ANSWER]. A value that first shows the debugger's "Collecting data…" placeholder is waited on for
+ * its real presentation within the same budget. Once [stillValid] turns false (the program moved on) every wait ends
+ * at once, and the debugger is told, through the nodes' `isObsolete`, to stop computing what was asked of it; it is
+ * told the same for an answer the reader stopped waiting for. Blocks the calling thread: call it off the EDT.
  */
-internal class ValueReader(private val deadline: Deadline, private val perValueMs: Long = PER_VALUE_MS) {
+internal class ValueReader(
+    private val deadline: Deadline,
+    private val perValueMs: Long = PER_VALUE_MS,
+    private val stillValid: () -> Boolean = { true },
+) {
     /** [container]'s children, each opened [depth] more levels (0: none opened). */
     fun children(container: XValueContainer, depth: Int): Listing {
         val listed = entries(container)
@@ -84,6 +96,8 @@ internal class ValueReader(private val deadline: Deadline, private val perValueM
         val more = AtomicInteger()
         val done = CompletableFuture<String>()
         container.computeChildren(object : XCompositeNode {
+            override fun isObsolete() = done.isDone || !stillValid()
+
             override fun addChildren(children: XValueChildrenList, last: Boolean) {
                 children.topGroups.forEach { found += Entry(it.name, it, null) }
                 for (i in 0 until children.size()) found += Entry(children.getName(i), children.getValue(i), children.getValue(i))
@@ -109,26 +123,41 @@ internal class ValueReader(private val deadline: Deadline, private val perValueM
 
             override fun setMessage(message: String, icon: Icon?, attributes: SimpleTextAttributes, link: XDebuggerTreeNodeHyperlink?) = Unit
         })
-        val error = answer(done, NO_ANSWER).ifEmpty { null }
+        val error = answer(done) { NO_ANSWER }.ifEmpty { null }
         val listed = synchronized(found) { found.toList() }
         return Entries(listed.take(MAX_CHILDREN), more.get() + (listed.size - MAX_CHILDREN).coerceAtLeast(0), error)
     }
 
+    /**
+     * [value]'s first presentation that is not the "Collecting data…" placeholder, or the last one it showed when its
+     * budget runs out, or [NO_ANSWER] when it showed none.
+     */
     private fun present(value: XValue): Shown {
-        val shown = CompletableFuture<Shown>()
+        val real = CompletableFuture<Shown>()
+        val latest = AtomicReference<Shown>()
+        fun offer(shown: Shown) {
+            latest.set(shown)
+            if (!isCollectingData(shown.value)) real.complete(shown)
+        }
         value.computePresentation(object : XValueNode {
-            override fun setPresentation(icon: Icon?, type: String?, value: String, hasChildren: Boolean) {
-                shown.complete(Shown(type, value, hasChildren))
-            }
+            override fun isObsolete() = real.isDone || !stillValid()
 
-            override fun setPresentation(icon: Icon?, presentation: XValuePresentation, hasChildren: Boolean) {
-                shown.complete(Shown(presentation.type, render(presentation), hasChildren))
-            }
+            override fun setPresentation(icon: Icon?, type: String?, value: String, hasChildren: Boolean) =
+                offer(Shown(type, value, hasChildren))
+
+            override fun setPresentation(icon: Icon?, presentation: XValuePresentation, hasChildren: Boolean) =
+                offer(Shown(presentation.type, render(presentation), hasChildren))
 
             override fun setFullValueEvaluator(fullValueEvaluator: XFullValueEvaluator) = Unit
         }, XValuePlace.TREE)
-        return answer(shown, Shown(null, NO_ANSWER, hasChildren = false))
+        return answer(real) { latest.get() ?: Shown(null, NO_ANSWER, hasChildren = false) }
     }
+
+    /**
+     * Whether [text] is the placeholder the debugger shows while it computes a value (a `toString()` renderer in Java
+     * or Kotlin, for example). It may follow other text, such as Java's `{Foo@12}` object id, so a match anywhere counts.
+     */
+    private fun isCollectingData(text: String) = text.contains(XDebuggerUIConstants.getCollectingDataMessage())
 
     private fun render(presentation: XValuePresentation): String = buildString {
         presentation.renderValue(object : XValuePresentation.XValueTextRenderer {
@@ -144,11 +173,21 @@ internal class ValueReader(private val deadline: Deadline, private val perValueM
         })
     }
 
-    /** [future]'s value, or [otherwise] when it has none within [perValueMs] or by the deadline. */
-    private fun <T> answer(future: CompletableFuture<T>, otherwise: T): T =
-        try {
-            future.get(minOf(perValueMs, deadline.remainingMs()), TimeUnit.MILLISECONDS)
-        } catch (_: TimeoutException) {
-            otherwise
+    /**
+     * [future]'s value, or [otherwise] when it has none within [perValueMs], by the deadline, or before [stillValid]
+     * turns false. A future given up on is cancelled, so the node waiting on it reports itself obsolete.
+     */
+    private fun <T> answer(future: CompletableFuture<T>, otherwise: () -> T): T {
+        val giveUpAt = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(minOf(perValueMs, deadline.remainingMs()))
+        while (stillValid()) {
+            val leftMs = TimeUnit.NANOSECONDS.toMillis(giveUpAt - System.nanoTime())
+            if (leftMs <= 0) break
+            try {
+                return future.get(minOf(leftMs, VALIDITY_CHECK_MS), TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                continue
+            }
         }
+        return if (future.cancel(false)) otherwise() else future.get()
+    }
 }

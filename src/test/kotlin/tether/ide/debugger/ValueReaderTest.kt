@@ -7,12 +7,15 @@ import com.intellij.xdebugger.frame.XValueChildrenList
 import com.intellij.xdebugger.frame.XValueGroup
 import com.intellij.xdebugger.frame.XValueNode
 import com.intellij.xdebugger.frame.XValuePlace
+import com.intellij.xdebugger.impl.ui.XDebuggerUIConstants
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import tether.ide.tools.Deadline
 import tether.ide.tools.ToolUnavailable
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ValueReaderTest {
     private class FakeValue(
@@ -26,6 +29,26 @@ class ValueReaderTest {
         }
 
         override fun computeChildren(node: XCompositeNode) = node.addChildren(childList(kids()), true)
+    }
+
+    /** Shows the debugger's "Collecting data…" placeholder at once, then [real], if any, from another thread. */
+    private class CollectingValue(private val real: String?) : XValue() {
+        override fun computePresentation(node: XValueNode, place: XValuePlace) {
+            node.setPresentation(null, "Foo", XDebuggerUIConstants.getCollectingDataMessage(), false)
+            if (real != null) Thread {
+                Thread.sleep(100)
+                node.setPresentation(null, "Foo", real, false)
+            }.start()
+        }
+    }
+
+    /** Never answers, and keeps the node it was handed so a test can ask whether the reader gave up on it. */
+    private class SilentValue : XValue() {
+        @Volatile var node: XValueNode? = null
+
+        override fun computePresentation(node: XValueNode, place: XValuePlace) {
+            this.node = node
+        }
     }
 
     private class FakeFrame(private val list: () -> XValueChildrenList) : XStackFrame() {
@@ -96,4 +119,49 @@ class ValueReaderTest {
             assertEquals("No `age` in user.", e.message)
         }
     }
+
+    @Test fun waitsPastTheCollectingDataPlaceholderForTheRealValue() {
+        val value = CollectingValue("Foo@1 Ann")
+        assertEquals(Var("user", "Foo", "Foo@1 Ann", false), reader().read(Entry("user", value, value), 0))
+    }
+
+    @Test fun aValueThatOnlyEverCollectsReadsAsThePlaceholderWithoutHanging() {
+        val value = CollectingValue(null)
+        val started = System.nanoTime()
+        val read = reader(perValueMs = 200).read(Entry("user", value, value), 0)
+        assertEquals(XDebuggerUIConstants.getCollectingDataMessage(), read.value)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
+    }
+
+    @Test fun stopsWaitingOnceTheReadIsNoLongerValid() {
+        val valid = AtomicBoolean(true)
+        val silent = frameOf(*Array(10) { "v$it" to FakeValue("x", "x", answers = false) })
+        Thread {
+            Thread.sleep(150)
+            valid.set(false)
+        }.start()
+        val started = System.nanoTime()
+        ValueReader(Deadline(30_000), perValueMs = 1_000, stillValid = valid::get).children(silent, 0)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1_000)
+    }
+
+    @Test fun aNodeTheReaderGaveUpOnIsObsolete() {
+        val value = SilentValue()
+        reader(perValueMs = 100).read(Entry("slow", value, value), 0)
+        assertTrue(value.node!!.isObsolete)
+    }
+
+    @Test fun aNodeIsObsoleteOnceTheReadIsNoLongerValid() {
+        val valid = AtomicBoolean(true)
+        val value = SilentValue()
+        val thread = Thread { ValueReader(Deadline(30_000), perValueMs = 10_000, stillValid = valid::get).read(Entry("slow", value, value), 0) }
+        thread.start()
+        while (value.node == null) Thread.sleep(10)
+        assertFalse(value.node!!.isObsolete)
+        valid.set(false)
+        assertTrue(value.node!!.isObsolete)
+        thread.join(2_000)
+        assertFalse(thread.isAlive)
+    }
+
 }

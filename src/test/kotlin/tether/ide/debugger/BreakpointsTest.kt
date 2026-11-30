@@ -52,6 +52,12 @@ class BreakpointsTest : BasePlatformTestCase() {
         assertFalse(Breakpoints.isAt(project, null))
     }
 
+    fun testALogBreakpointIsNotWhereThePauseIs() {
+        val file = app()
+        val bp = offEdt { Breakpoints.set(project, file, 2, null, "x", Deadline(30_000)) }
+        assertFalse(Breakpoints.isAt(project, bp.sourcePosition))
+    }
+
     fun testRemovesIt() {
         val file = app()
         offEdt { Breakpoints.set(project, file, 2, null, null, Deadline(30_000)) }

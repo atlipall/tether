@@ -59,9 +59,11 @@ internal object Breakpoints {
         XDebuggerManager.getInstance(project).breakpointManager.allBreakpoints.filterIsInstance<XLineBreakpoint<*>>()
     }
 
-    /** Whether an enabled line breakpoint sits at [position]. */
+    /** Whether an enabled line breakpoint that stops the program (not one that only logs) sits at [position]. */
     fun isAt(project: Project, position: XSourcePosition?): Boolean =
-        position != null && all(project).any { it.isEnabled && it.fileUrl == position.file.url && it.line == position.line }
+        position != null && all(project).any {
+            it.isEnabled && it.suspendPolicy != SuspendPolicy.NONE && it.fileUrl == position.file.url && it.line == position.line
+        }
 
     /** [breakpoint] as `path:line`, then `(disabled)`, `if <condition>` and `logs <expression>` where they apply. */
     fun describe(breakpoint: XLineBreakpoint<*>, display: (String) -> String): String = buildString {

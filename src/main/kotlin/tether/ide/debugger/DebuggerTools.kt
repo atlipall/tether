@@ -136,8 +136,10 @@ private class StackFramesTool(host: ChatIdeHost) : IdeTool(host, listOf(SESSION_
     override fun run(args: JsonObject): ToolOutput {
         val sessions = DebugSessions(host)
         val session = sessions.paused(args.optionalString("session"))
-        val frames = sessions.frames(session, args.optionalString("thread"), Deadline(TOOL_TIMEOUT_MS))
-        return ToolOutput(DebugReport.frames(frames.map(sessions::frameLine), cut = frames.size >= MAX_FRAMES))
+        val frames = sessions.inThisPause(session) { stillPaused ->
+            sessions.frames(session, args.optionalString("thread"), Deadline(TOOL_TIMEOUT_MS), stillPaused).map(sessions::frameLine)
+        }
+        return ToolOutput(DebugReport.frames(frames, cut = frames.size >= MAX_FRAMES))
     }
 }
 
@@ -154,12 +156,16 @@ private class VariablesTool(host: ChatIdeHost) : IdeTool(host, listOf(
     override fun run(args: JsonObject): ToolOutput {
         val sessions = DebugSessions(host)
         val deadline = Deadline(TOOL_TIMEOUT_MS)
-        val frame = sessions.frameAt(sessions.paused(args.optionalString("session")), args.frameIndex(), deadline)
-        val reader = ValueReader(deadline)
+        val session = sessions.paused(args.optionalString("session"))
         val depth = args.depth()
-        val text = when (val path = args.optionalString("path")) {
-            null -> DebugReport.variables(reader.children(frame, depth - 1))
-            else -> DebugReport.variable(reader.read(reader.find(frame, path), depth))
+        val path = args.optionalString("path")
+        val text = sessions.inThisPause(session) { stillPaused ->
+            val frame = sessions.frameAt(session, args.frameIndex(), deadline, stillPaused)
+            val reader = ValueReader(deadline, stillValid = stillPaused)
+            when (path) {
+                null -> DebugReport.variables(reader.children(frame, depth - 1))
+                else -> DebugReport.variable(reader.read(reader.find(frame, path), depth))
+            }
         }
         return ToolOutput(text)
     }
@@ -219,8 +225,12 @@ private class EvaluateTool(host: ChatIdeHost) : IdeTool(host, listOf(
         val sessions = DebugSessions(host)
         val deadline = Deadline(TOOL_TIMEOUT_MS)
         val expression = args.string("expression")
-        val frame = sessions.frameAt(sessions.paused(args.optionalString("session")), args.frameIndex(), deadline)
-        val value = sessions.evaluate(frame, expression, deadline)
-        return ToolOutput(DebugReport.variable(ValueReader(deadline).read(Entry(expression, value, value), args.depth())))
+        val session = sessions.paused(args.optionalString("session"))
+        val text = sessions.inThisPause(session) { stillPaused ->
+            val frame = sessions.frameAt(session, args.frameIndex(), deadline, stillPaused)
+            val value = sessions.evaluate(frame, expression, deadline)
+            DebugReport.variable(ValueReader(deadline, stillValid = stillPaused).read(Entry(expression, value, value), args.depth()))
+        }
+        return ToolOutput(text)
     }
 }

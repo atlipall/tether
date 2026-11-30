@@ -99,16 +99,38 @@ internal class DebugSessions(private val host: ChatIdeHost) {
     }
 
     /**
+     * Runs [read] on [session] while it stays in the pause it is in now, handing [read] a check that is true while it
+     * does (pass it on to [frames] and [ValueReader] so they stop early).
+     *
+     * @throws ToolUnavailable saying the session moved on when it resumed, paused somewhere else or ended before [read]
+     *   finished, whether [read] answered or gave up.
+     */
+    fun <T> inThisPause(session: XDebugSession, read: (stillPaused: () -> Boolean) -> T): T {
+        val pause = session.suspendContext
+        val stillPaused = { pause != null && session.isSuspended && session.suspendContext === pause }
+        val result = try {
+            read(stillPaused)
+        } catch (e: ToolUnavailable) {
+            throw if (stillPaused()) e else movedOn(session)
+        }
+        if (!stillPaused()) throw movedOn(session)
+        return result
+    }
+
+    /**
      * The paused [session]'s frames on [thread] (the thread that stopped when null), top first, at most [MAX_FRAMES].
+     * Once enough are listed, or [stillValid] turns false, the debugger is told to stop listing.
      *
      * @throws ToolUnavailable when the session isn't paused, the thread isn't there, or the debugger fails or is too slow.
      */
-    fun frames(session: XDebugSession, thread: String?, deadline: Deadline): List<XStackFrame> {
+    fun frames(session: XDebugSession, thread: String?, deadline: Deadline, stillValid: () -> Boolean = { true }): List<XStackFrame> {
         val stack = stack(session, thread)
         val top = stack.topFrame ?: return emptyList()
         val below = Collections.synchronizedList(mutableListOf<XStackFrame>())
         val done = CompletableFuture<Unit>()
         stack.computeStackFrames(1, object : XExecutionStack.XStackFrameContainer {
+            override fun isObsolete() = done.isDone || !stillValid()
+
             override fun addStackFrames(stackFrames: List<XStackFrame>, last: Boolean) {
                 below += stackFrames
                 if (last || below.size >= MAX_FRAMES - 1) done.complete(Unit)
@@ -122,9 +144,9 @@ internal class DebugSessions(private val host: ChatIdeHost) {
         return (listOf(top) + synchronized(below) { below.toList() }).take(MAX_FRAMES)
     }
 
-    /** Frame [index] (0 = top) of the thread that stopped. @throws ToolUnavailable when there is no such frame. */
-    fun frameAt(session: XDebugSession, index: Int, deadline: Deadline): XStackFrame =
-        frames(session, null, deadline).getOrNull(index) ?: throw ToolUnavailable("No frame $index; stack_frames lists them.")
+    /** Frame [index] (0 = top) of the thread that stopped, listed as [frames] does. @throws ToolUnavailable when there is no such frame. */
+    fun frameAt(session: XDebugSession, index: Int, deadline: Deadline, stillValid: () -> Boolean = { true }): XStackFrame =
+        frames(session, null, deadline, stillValid).getOrNull(index) ?: throw ToolUnavailable("No frame $index; stack_frames lists them.")
 
     /** [frame] as the debugger names it, and where it is. */
     fun frameLine(frame: XStackFrame): FrameLine =
@@ -152,8 +174,8 @@ internal class DebugSessions(private val host: ChatIdeHost) {
 
     /**
      * A control tool's answer once its wait on [session] ended with [outcome]. A pause at an enabled breakpoint is
-     * reported as `breakpoint`, any other as [reason]; a pause lists the top frame's variables. [waited] is the wait's
-     * deadline; the variables get a fresh [TOOL_TIMEOUT_MS].
+     * reported as `breakpoint`, any other as [reason]; a pause lists the top frame's variables, or says the session
+     * moved on before they were read. [waited] is the wait's deadline; the variables get a fresh [TOOL_TIMEOUT_MS].
      */
     fun report(session: XDebugSession, outcome: WaitOutcome, reason: String, waited: Deadline): String {
         val stop = when (outcome) {
@@ -161,11 +183,24 @@ internal class DebugSessions(private val host: ChatIdeHost) {
             WaitOutcome.ENDED -> Stop.Ended(session.debugProcess.processHandler.exitCode)
             WaitOutcome.STILL_RUNNING -> Stop.StillRunning(waited.seconds)
         }
-        val variables = if (outcome == WaitOutcome.PAUSED) session.currentStackFrame?.let { topFrame ->
-            DebugReport.variables(ValueReader(Deadline(TOOL_TIMEOUT_MS)).children(topFrame, 0))
-        } else null
+        val variables = if (outcome == WaitOutcome.PAUSED) topFrameVariables(session) else null
         return DebugReport.stop(session.sessionName, stop, variables)
     }
+
+    /** The paused [session]'s top frame's variables, or why they could not be read; null when there is no frame. */
+    private fun topFrameVariables(session: XDebugSession): String? =
+        try {
+            inThisPause(session) { stillPaused ->
+                session.currentStackFrame?.let { topFrame ->
+                    DebugReport.variables(ValueReader(Deadline(TOOL_TIMEOUT_MS), stillValid = stillPaused).children(topFrame, 0))
+                }
+            }
+        } catch (e: ToolUnavailable) {
+            e.message
+        }
+
+    private fun movedOn(session: XDebugSession) =
+        ToolUnavailable("Session '${session.sessionName}' moved on (resumed or ended) while its values were being read.")
 
     private fun pausedAt(session: XDebugSession): String {
         val frame = session.currentStackFrame ?: return where(session.currentPosition)

@@ -6,10 +6,13 @@ import org.junit.Test
 import tether.ide.tools.Deadline
 
 class StopWaiterTest {
-    private class FakeSession(override var isSuspended: Boolean = false, override var isStopped: Boolean = false) : WatchedSession {
-        var pause: () -> Unit = {}
-        var stop: () -> Unit = {}
-        var closed = false
+    private class FakeSession(
+        @Volatile override var isSuspended: Boolean = false,
+        @Volatile override var isStopped: Boolean = false,
+    ) : WatchedSession {
+        @Volatile var pause: () -> Unit = {}
+        @Volatile var stop: () -> Unit = {}
+        @Volatile var closed = false
 
         override fun watch(onPause: () -> Unit, onStop: () -> Unit): AutoCloseable {
             pause = onPause
@@ -17,7 +20,12 @@ class StopWaiterTest {
             return AutoCloseable { closed = true }
         }
 
-        fun pauseAfter(ms: Long) = Thread { Thread.sleep(ms); pause() }.start()
+        /** Pauses on another thread after [ms]; the state is set first, so a watch that starts late still sees it. */
+        fun pauseAfter(ms: Long) = Thread {
+            Thread.sleep(ms)
+            isSuspended = true
+            pause()
+        }.start()
     }
 
     @Test fun aPauseDuringTheActionIsNotMissed() {

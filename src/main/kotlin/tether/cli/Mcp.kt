@@ -12,7 +12,7 @@ import kotlinx.serialization.json.addJsonObject
 /** What a tool call hands back to Claude. */
 data class ToolOutput(val text: String, val isError: Boolean = false)
 
-/** A tool the plugin lends Claude. [call] runs on a pooled thread and may block (but should stay well under a minute). */
+/** A tool the plugin lends Claude. [call] runs on a pooled thread and may block, for at most the timeout the tool documents. */
 interface McpTool {
     /** Claude sees it as `mcp__<server>__<name>`. */
     val name: String

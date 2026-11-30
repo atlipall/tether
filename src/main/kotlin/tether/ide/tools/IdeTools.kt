@@ -6,6 +6,7 @@ import tether.follow.Placement
 import tether.git.canonicalPath
 import tether.git.isUnder
 import tether.ide.Mention
+import tether.ide.debugger.debuggerTools
 import tether.session.IdeHost
 import tether.settings.TetherSettings
 import com.intellij.lang.annotation.HighlightSeverity
@@ -29,7 +30,7 @@ class ChatIdeHost(internal val project: Project, private val projectDir: String,
     private val settings get() = TetherSettings.getInstance().state
 
     override val tools: List<McpTool> get() =
-        (if (settings.ideTools) readTools(this) + writeTools(this) else emptyList()) + BugReportTool(this)
+        (if (settings.ideTools) readTools(this) + writeTools(this) + debuggerTools(this) else emptyList()) + BugReportTool(this)
 
     override val checksEdits: Boolean get() = settings.checkEdits
 

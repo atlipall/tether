@@ -5,6 +5,7 @@ import tether.cli.CliConnection
 import tether.cli.CliEvent
 import tether.cli.CliMessages
 import tether.cli.CliParser
+import tether.cli.CliPrompts
 import tether.cli.ContextUsage
 import tether.cli.HookRegistration
 import tether.cli.McpServer
@@ -903,12 +904,14 @@ class ChatSession(
      * A prompt the CLI took. This session's own were shown when sent; any other came from elsewhere (claude.ai over
      * Remote Control), so it is shown now and the chat is busy with its turn. One without a uuid can't be told apart, so
      * it is taken for this session's own rather than risk showing a message twice. One the CLI wrote itself
-     * ([CliEvent.UserText.fromCli]) starts a turn but is no one's message, so it is not shown.
+     * ([CliEvent.UserText.fromCli]) is no one's message, so it is not shown; it starts a turn unless it is a local
+     * command's output (such as the notice of a model switch), which the CLI writes without asking the model and never
+     * follows with a result.
      */
     private fun onReplayedPrompt(event: CliEvent.UserText) {
         if (event.uuid == null || sentUuids.remove(event.uuid)) return
         if (!event.fromCli) emit(ChatItem.UserText(nextId("user"), event.text))
-        if (!turnOpen) beginRunning(Activity.Starting)
+        if (!turnOpen && !CliPrompts.isLocalCommandOutput(event.text)) beginRunning(Activity.Starting)
         reportActivity()
     }
 

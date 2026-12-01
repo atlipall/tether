@@ -98,6 +98,7 @@ class Chats(private val project: Project) : Disposable {
         }
         try {
             val transcript = store.read(cwd, id)
+            if (transcript.summary == null) LOG.warn("Couldn't reopen session $id: no transcript with a message for it in $cwd")
             transcript.summary?.takeUnless { it.archived }?.let { ChatSpec.resume(projectDir, it).copy(setup = setup, unsentText = saved.unsentText, homeBranch = saved.branch) to transcript }
         } catch (e: Exception) {
             if (e is ControlFlowException) throw e

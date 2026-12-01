@@ -300,4 +300,22 @@ class SessionStoreTest {
         assertEquals(SessionSummary("s1", "first message", 1000, cwd, "Old", archived = true), fromRead)
         assertEquals(null, store.read(cwd, "missing").summary)
     }
+
+    @Test fun readFindsTheTranscriptOfASessionThatMovedToAnotherFolder() {
+        val store = SessionStore(tmp.root)
+        val worktree = "$cwd/.claude/worktrees/feature"
+        write(store, "s", 1000, user("started in the project"))
+        val read = store.read(worktree, "s")
+        assertEquals(listOf(ChatItem.UserText("h-0", "started in the project")), read.items)
+        assertEquals(SessionSummary("s", "started in the project", 1000, worktree), read.summary)
+    }
+
+    @Test fun saveTitleNamesTheTranscriptOfASessionThatMovedToAnotherFolder() {
+        val store = SessionStore(tmp.root)
+        val worktree = "$cwd/.claude/worktrees/feature"
+        write(store, "s", 1000, user("first"))
+        store.saveTitle(worktree, "s", "Moved")
+        assertEquals("Moved", store.read(cwd, "s").summary?.customTitle)
+        assertTrue(!store.projectDir(worktree).exists())
+    }
 }

@@ -37,9 +37,24 @@ data class Transcript(val items: List<ChatItem>, val lastAssistantUuid: String?,
 
 /** Reads Claude Code's on-disk session transcripts (~/.claude/projects/<encoded cwd>/<id>.jsonl). */
 class SessionStore(private val claudeHome: File) {
-    fun projectDir(cwd: String): File = File(File(claudeHome, "projects"), cwd.replace(NON_ALNUM, "-"))
+    private val projectsRoot = File(claudeHome, "projects")
 
-    private fun transcriptFile(cwd: String, sessionId: String) = File(projectDir(cwd), "$sessionId.jsonl")
+    fun projectDir(cwd: String): File = File(projectsRoot, cwd.replace(NON_ALNUM, "-"))
+
+    /**
+     * Where [sessionId]'s transcript is: under [cwd]'s project dir, or under another folder's when the session moved
+     * after it started (claude keeps writing it where it started, while [cwd] follows the chat into a worktree). The
+     * file under [cwd]'s project dir when there is none yet.
+     */
+    private fun transcriptFile(cwd: String, sessionId: String): File {
+        val name = "$sessionId.jsonl"
+        val own = File(projectDir(cwd), name)
+        if (own.isFile) return own
+        return projectsRoot.listFiles { f -> f.isDirectory }.orEmpty()
+            .map { File(it, name) }
+            .firstOrNull { it.isFile }
+            ?: own
+    }
 
     /** The folder's sessions, newest first: the archived ones when [archived], otherwise the rest. */
     fun list(cwd: String, limit: Int = 30, archived: Boolean = false): List<SessionSummary> =
@@ -61,7 +76,9 @@ class SessionStore(private val claudeHome: File) {
     /**
      * Everything resuming [sessionId] needs from its transcript, from one pass over it: the messages shown, the uuid of
      * the newest main-conversation assistant message (subagents' are skipped), the first timestamp (epoch millis) and
-     * its summary (which the resume list then reuses). Empty when the transcript is missing.
+     * its summary, with [cwd] as its folder even when the transcript lives under the folder the session started in. The
+     * resume list reuses that summary only when the transcript is under [cwd]'s own project dir, so the list of the
+     * folder it started in keeps naming that folder. Empty when the transcript is missing.
      */
     fun read(cwd: String, sessionId: String): Transcript {
         val file = transcriptFile(cwd, sessionId)
@@ -92,7 +109,7 @@ class SessionStore(private val claudeHome: File) {
             }
         }
         val summary = title.summary(file, cwd, modified)
-        scanned[file.path] = Scanned(modified, length, summary)
+        if (file.parentFile == projectDir(cwd)) scanned[file.path] = Scanned(modified, length, summary)
         return Transcript(items, lastAssistant, startedAt, summary)
     }
 
@@ -111,8 +128,9 @@ class SessionStore(private val claudeHome: File) {
      * Names the session [title] the way Claude Code's `/rename` does: a `custom-title` line appended to its transcript
      * (the last one wins; blank means none). [archived] prefixes it with `[archived]`, as other Claude apps do.
      * Safe while claude appends to the same file: the line is written in one append-mode write, so the kernel places
-     * it at the end even if claude appended in between. The parent folder is created because claude may not have
-     * written the transcript yet; it appends to this one.
+     * it at the end even if claude appended in between. A session that moved to another folder is named in the
+     * transcript it started (see [transcriptFile]). The parent folder is created because claude may not have written
+     * the transcript yet; it appends to this one.
      */
     fun saveTitle(cwd: String, sessionId: String, title: String, archived: Boolean = false) {
         val file = transcriptFile(cwd, sessionId)

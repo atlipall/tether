@@ -28,17 +28,28 @@ class CheckoutsTest {
         assertEquals("Claude: wt1", wt1.scopeName)
     }
 
+    @Test fun subfolderOfTheProjectIsMain() {
+        assertEquals(Placement.Followable(main), mapper.place("/p/route-studio"))
+        assertEquals(Placement.Followable(main), mapper.place("/p/web/src/"))
+        assertEquals(Placement.Followable(main), mapper.place("/p/.claude"))
+    }
+
+    @Test fun subfolderOfAWorktreeIsThatWorktree() =
+        assertEquals(Placement.Followable(wt1), mapper.place("/p/.claude/worktrees/wt1/route-studio/src"))
+
     @Test fun otherFoldersAreOutside() {
         assertEquals(Placement.Outside("/elsewhere/wt1"), mapper.place("/elsewhere/wt1"))
-        assertEquals(Placement.Outside("/p/src"), mapper.place("/p/src"))
+        assertEquals(Placement.Outside("/p2"), mapper.place("/p2"))
+        assertEquals(Placement.Outside("/"), mapper.place("/"))
         assertEquals(Placement.Outside("/p/.claude/worktrees"), mapper.place("/p/.claude/worktrees"))
-        assertEquals(Placement.Outside("/p/.claude/worktrees/wt1/sub"), mapper.place("/p/.claude/worktrees/wt1/sub"))
         assertEquals(Placement.Outside("/p/.claude/worktrees/has space"), mapper.place("/p/.claude/worktrees/has space"))
+        assertEquals(Placement.Outside("/p/.claude/worktrees/has space/sub"), mapper.place("/p/.claude/worktrees/has space/sub"))
     }
 
     @Test fun worktreeNamedMainIsOutsideNotMain() {
         assertEquals(Placement.Outside("/p/.claude/worktrees/main"), mapper.place("/p/.claude/worktrees/main"))
         assertEquals(Placement.Outside("/p/.claude/worktrees/MAIN"), mapper.place("/p/.claude/worktrees/MAIN"))
+        assertEquals(Placement.Outside("/p/.claude/worktrees/main/sub"), mapper.place("/p/.claude/worktrees/main/sub"))
     }
 
     @Test fun placementComparesCanonicalPaths() {

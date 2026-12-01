@@ -96,6 +96,24 @@ class CheckoutFollowerTest : BasePlatformTestCase() {
         assertEquals("IDE: main · /elsewhere/x is outside this window; open it as a separate project to follow it", outside.checkoutText)
     }
 
+    fun testChatInASubfolderOfTheProjectIsOnMain() {
+        openMainFileWithCounterpart()
+        val sub = chats.open(ChatSpec("sub", "$root/route-studio"))
+        follower.follow(sub)
+        assertEquals("main", follower.current?.name)
+        assertEquals(setOf("a.txt"), openPaths())
+        assertEquals("the IDE shows this chat's checkout", "", sub.checkoutText)
+    }
+
+    fun testChatInASubfolderOfAWorktreeFollowsThatWorktree() {
+        openMainFileWithCounterpart()
+        val sub = chats.open(ChatSpec("sub", "$root/.claude/worktrees/wt1/route-studio"))
+        follower.follow(sub)
+        assertEquals("wt1", follower.current?.name)
+        assertEquals(setOf(".claude/worktrees/wt1/a.txt"), openPaths())
+        assertEquals("", sub.checkoutText)
+    }
+
     fun testDisabledFollowingChangesNothing() {
         settings.followCheckout = false
         openMainFileWithCounterpart()

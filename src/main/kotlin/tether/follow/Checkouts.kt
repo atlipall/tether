@@ -34,20 +34,14 @@ class CheckoutMapper(projectDir: String) {
     val main = Checkout(Checkout.MAIN, project)
 
     /**
-     * The project folder is main, `<project>/.claude/worktrees/<name>` is that worktree, anything else is outside.
-     * "main" names the project itself, so a worktree folder with that name (in any case) is not followable.
+     * The checkout [cwd] lies in: `<project>/.claude/worktrees/<name>` or any folder inside it is that worktree, the
+     * project folder or any other folder inside it (a subproject in a monorepo, say) is main, anything else is outside.
+     * "main" names the project itself, so a worktree folder with that name (in any case) is not followable, nor is
+     * the worktrees folder itself.
      */
     fun place(cwd: String): Placement {
         val dir = canonicalPath(cwd)
-        if (dir == project) return Placement.Followable(main)
-        val name = dir.removePrefix(worktrees)
-        return if (dir.startsWith(worktrees) && name.isNotEmpty() && '/' !in name && VALID_NAME.matches(name) &&
-            !name.equals(Checkout.MAIN, ignoreCase = true)
-        ) {
-            Placement.Followable(Checkout(name, dir))
-        } else {
-            Placement.Outside(dir)
-        }
+        return checkoutContaining(dir)?.let { Placement.Followable(it) } ?: Placement.Outside(dir)
     }
 
     /**
@@ -65,11 +59,18 @@ class CheckoutMapper(projectDir: String) {
     /** The checkout [path] lies in: the worktree for files under `<project>/.claude/worktrees/<name>/`, main for other files in the project, else null. */
     fun checkoutOf(path: String): Checkout? {
         val file = canonicalPath(path)
-        if (file.startsWith(worktrees)) {
-            val name = file.removePrefix(worktrees).substringBefore('/', missingDelimiterValue = "")
-            return if (name.isEmpty()) null else (place(worktrees + name) as? Placement.Followable)?.checkout
+        return checkoutContaining(file)?.takeIf { it.dir != file }
+    }
+
+    /** The checkout the canonical [path] is or lies in, as [place] describes; null when it lies in none. */
+    private fun checkoutContaining(path: String): Checkout? {
+        if (path == worktrees.trimEnd('/')) return null
+        if (path.startsWith(worktrees)) {
+            val name = path.removePrefix(worktrees).substringBefore('/')
+            val followable = VALID_NAME.matches(name) && !name.equals(Checkout.MAIN, ignoreCase = true)
+            return if (followable) Checkout(name, worktrees + name) else null
         }
-        return if (file.startsWith("$project/")) main else null
+        return if (path == project || path.startsWith("$project/")) main else null
     }
 
     companion object {

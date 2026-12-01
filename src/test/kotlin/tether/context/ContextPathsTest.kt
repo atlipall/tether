@@ -73,6 +73,25 @@ class ContextPathsTest {
         assertNull(forNote("/p/src/a.ts", "/elsewhere/wt"))
     }
 
+    @Test fun chatInASubfolderNamesItsFilesRelativeToThatSubfolder() {
+        assertEquals("src/a.ts", forChat("/p/app/src/a.ts", "/p/app", none))
+        assertEquals("src/a.ts", forChat("/p/.claude/worktrees/wt1/app/src/a.ts", "/p/.claude/worktrees/wt1/app", none))
+    }
+
+    @Test fun chatInASubfolderNamesOtherFilesOfItsCheckoutByAbsolutePath() {
+        assertEquals("/p/web/b.ts", forChat("/p/web/b.ts", "/p/app", none))
+        assertEquals("/p/.claude/worktrees/wt1/web/b.ts", forChat("/p/web/b.ts", "/p/.claude/worktrees/wt1/app"))
+        assertNull(forChat("/p/.claude/worktrees/wt1/web/b.ts", "/p/app", none))
+    }
+
+    @Test fun chatInASubfolderNamesTheCounterpartRelativeToThatSubfolder() {
+        assertEquals("src/a.ts", forChat("/p/app/src/a.ts", "/p/.claude/worktrees/wt1/app"))
+        assertEquals("src/a.ts", forChat("/p/.claude/worktrees/wt1/app/src/a.ts", "/p/app"))
+    }
+
+    @Test fun newWorktreeChatInASubfolderUsesThePathRelativeToThatSubfolderInMain() =
+        assertEquals("src/a.ts", forChat("/p/app/src/a.ts", "/p/.claude/worktrees/new1/app", none))
+
     @Test fun chatOutsideTheProjectUsesItsOwnFolder() {
         assertEquals("src/a.ts", forChat("/elsewhere/wt/src/a.ts", "/elsewhere/wt"))
         assertNull(forChat("/p/src/a.ts", "/elsewhere/wt"))

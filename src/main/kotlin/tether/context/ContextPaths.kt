@@ -8,23 +8,25 @@ object ContextPaths {
     /**
      * [file] as the chat working in [cwd] names it, comparing canonical paths. When the chat's folder is a checkout of
      * the project at [projectDir] and [file] lies in another checkout, the answer is the file's counterpart in the
-     * chat's checkout, if [exists] says it is there. Otherwise it is [file] relative to the chat's folder. Null when
-     * neither applies, including a worktree file with no counterpart seen from main (main does not own
-     * `.claude/worktrees`, as in v1's edit notes).
+     * chat's checkout, if [exists] says it is there. Otherwise it is [file] relative to the chat's folder. A chat whose
+     * folder is a subfolder of a checkout (a subproject in a monorepo) names the checkout's files outside that subfolder
+     * by their absolute path. Null when none of this applies, including a worktree file with no counterpart seen from
+     * main (main does not own `.claude/worktrees`, as in v1's edit notes).
      *
      * A new worktree chat works in a predicted folder that git creates on the first message, from HEAD: until then a
-     * main file's path relative to main is the path it will have there.
+     * main file's path relative to the chat folder's counterpart in main is the path it will have there, and a main
+     * file outside that counterpart has no name yet (its absolute path would point the chat at main).
      */
     fun forChat(file: String, cwd: String, projectDir: String, exists: (String) -> Boolean): String? {
         val mapper = CheckoutMapper(projectDir)
         val path = canonicalPath(file)
-        val chat = (mapper.place(cwd) as? Placement.Followable)?.checkout
-        val home = chat?.let { mapper.checkoutOf(path) }
-        if (chat != null && home != null && home != chat) {
-            if (home.isMain && !exists(chat.dir)) return relativeTo(path, home.dir)
-            return mapper.counterpart(path, home, chat)?.takeIf(exists)?.let { relativeTo(it, chat.dir) }
-        }
-        return relativeTo(path, chat?.dir ?: canonicalPath(cwd))
+        val dir = canonicalPath(cwd)
+        val chat = (mapper.place(dir) as? Placement.Followable)?.checkout
+            ?: return relativeTo(path, dir)
+        val home = mapper.checkoutOf(path) ?: return relativeTo(path, dir)
+        if (home == chat) return relativeTo(path, dir) ?: path
+        if (home.isMain && !exists(chat.dir)) return relativeTo(path, mapper.counterpart(dir, chat, home) ?: home.dir)
+        return mapper.counterpart(path, home, chat)?.takeIf(exists)?.let { relativeTo(it, dir) ?: it }
     }
 
     /**

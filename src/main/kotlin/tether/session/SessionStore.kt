@@ -96,6 +96,7 @@ class SessionStore(private val claudeHome: File) {
                 val obj = parseJsonObject(line) ?: continue
                 if (startedAt == null) startedAt = obj.str("timestamp")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
                 when (obj.str("type")) {
+                    "user" if isCompactSummary(obj) -> items += ChatItem.Notice("h-${items.size}", COMPACTED_NOTICE, isError = false)
                     "user" -> userMessage(obj)?.let {
                         if (title.first == null) title.first = it.text.ifBlank { null }
                         items += ChatItem.UserText("h-${items.size}", it.text, attached = it.attached)
@@ -209,10 +210,10 @@ class SessionStore(private val claudeHome: File) {
 
     /**
      * The message the user sent: its text under one `[image]` per image they attached (the plugin keeps no image data),
-     * and the files its [AttachedFiles] note names. Null for CLI markup and for a line with nothing the user sent.
+     * and the files its [AttachedFiles] note names. Null for CLI markup, for a compaction summary and for a line with nothing the user sent.
      */
     private fun userMessage(obj: JsonObject): UserMessage? {
-        if (obj.bool("isMeta") == true || obj.bool("isSidechain") == true) return null
+        if (obj.bool("isMeta") == true || obj.bool("isSidechain") == true || isCompactSummary(obj)) return null
         val content = obj.obj("message")?.get("content")
         val text = textOf(content)
         if (text != null && (CliPrompts.isFromCli(text) || text.startsWith("[Request interrupted"))) return null
@@ -223,6 +224,12 @@ class SessionStore(private val claudeHome: File) {
         val shown = listOfNotNull(marks, typed).joinToString("\n")
         return if (shown.isEmpty() && attached.isEmpty()) null else UserMessage(shown, attached)
     }
+
+    /**
+     * True for the user line Claude Code writes after compacting: the summary of the conversation so far, which it
+     * feeds the model as a user message although the user never typed it.
+     */
+    private fun isCompactSummary(obj: JsonObject): Boolean = obj.bool("isCompactSummary") == true
 
     private fun assistantText(obj: JsonObject): String? {
         if (obj.bool("isSidechain") == true) return null
@@ -270,6 +277,8 @@ class SessionStore(private val claudeHome: File) {
     companion object {
         private val NON_ALNUM = Regex("[^A-Za-z0-9]")
         const val IMAGE_MARK = "[image]"
+        /** Shown where Claude Code compacted the conversation, in place of the summary it wrote. */
+        internal const val COMPACTED_NOTICE = "Conversation compacted"
         private const val CUSTOM_TITLE = "custom-title"
         private const val LOCAL_COMMAND = "local_command"
         /** How a local command's system line spells its subtype. */

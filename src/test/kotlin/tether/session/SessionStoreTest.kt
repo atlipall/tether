@@ -37,6 +37,25 @@ class SessionStoreTest {
         """{"type":"system","subtype":"local_command","content":${kotlinx.serialization.json.JsonPrimitive(content)},"isSidechain":false,"sessionId":"s"}"""
     private val toolResult = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"x"}]}}"""
 
+    /** The summary line claude writes after compacting, as in a 2.1 transcript. */
+    private fun compactSummary() =
+        """{"isSidechain":false,"type":"user","message":{"role":"user","content":"This session is being continued from a previous conversation that ran out of context."},"isVisibleInTranscriptOnly":true,"isCompactSummary":true,"sessionId":"s"}"""
+
+    @Test fun compactSummaryShowsAsANoticeAndNeverNamesTheChat() {
+        val store = SessionStore(tmp.root)
+        write(store, "s", 1, compactSummary(), user("first"), assistant("answer"), compactSummary(), user("next"))
+        assertEquals(
+            listOf(
+                ChatItem.Notice("h-0", SessionStore.COMPACTED_NOTICE, false),
+                ChatItem.UserText("h-1", "first"),
+                ChatItem.AssistantText("h-2", "answer", false),
+                ChatItem.Notice("h-3", SessionStore.COMPACTED_NOTICE, false),
+                ChatItem.UserText("h-4", "next"),
+            ),
+            store.read(cwd, "s").items)
+        assertEquals("first", store.list(cwd).single().title)
+    }
+
     @Test fun projectDirEncodesCwd() {
         val store = SessionStore(tmp.root)
         assertEquals(File(tmp.root, "projects/-Users-me-my-proj-v2"), store.projectDir(cwd))

@@ -45,10 +45,17 @@ sealed interface ChatItem {
 
     /**
      * [images]: thumbnails of the attached images as `data:` URLs ("" for one that has no thumbnail); a click opens
-     * the image itself ([AgentSession.imageFile]) in the editor. [revertable]:
+     * the image itself ([AgentSession.imageFile]) in the editor. [attached]: absolute paths of the files and folders
+     * attached by reference (see [tether.context.AttachedFiles]); a click opens one. [revertable]:
      * the IDE marked the files' state when this message went out, so they can be reverted to it.
      */
-    data class UserText(override val id: String, val text: String, val images: List<String> = emptyList(), val revertable: Boolean = false) : ChatItem
+    data class UserText(
+        override val id: String,
+        val text: String,
+        val images: List<String> = emptyList(),
+        val revertable: Boolean = false,
+        val attached: List<String> = emptyList(),
+    ) : ChatItem
     /** [commandOutput]: a local command's plain-text output (see [tether.cli.CliEvent.AssistantText]), shown as written. */
     data class AssistantText(override val id: String, val text: String, val streaming: Boolean, val parentId: String? = null, val commandOutput: Boolean = false) : ChatItem
     data class ToolCall(
@@ -89,6 +96,7 @@ fun ChatItem.toJson(): JsonObject = buildJsonObject {
             put("kind", "user")
             put("text", item.text)
             if (item.images.isNotEmpty()) put("images", JsonArray(item.images.map(::JsonPrimitive)))
+            if (item.attached.isNotEmpty()) put("attached", JsonArray(item.attached.map(::JsonPrimitive)))
             if (item.revertable) put("revertable", true)
         }
         is ChatItem.AssistantText -> {

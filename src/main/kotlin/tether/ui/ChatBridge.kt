@@ -18,9 +18,13 @@ import tether.ide.FileLinker
 import tether.ide.Mention
 import tether.ide.ResolvedPath
 import tether.ide.TetherTarget
+import tether.context.AttachedFiles
 import tether.image.Attachment
+import tether.image.FileAttachment
+import tether.image.ImageAttachment
 import tether.image.Image
 import tether.image.Images
+import tether.image.PendingAttachments
 import tether.image.Prepared
 import tether.image.Uploads
 import tether.context.ContextNotes
@@ -110,11 +114,9 @@ class ChatBridge(
     /** Opens all of a turn's files in the changes browser (see [FileLinker.showTurnChanges]). Tests replace it. */
     internal var showTurnChanges: (List<FileDiff>) -> Unit = { linker.showTurnChanges(it) }
 
-    /** Shows the IDE file chooser for images and calls back with the chosen files (EDT). Tests replace it. */
-    internal var chooseImages: ((List<VirtualFile>) -> Unit) -> Unit = { done ->
-        val descriptor = FileChooserDescriptorFactory.createMultipleFilesNoJarsDescriptor()
-            .withExtensionFilter("Images", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif")
-            .withTitle("Attach Images")
+    /** Shows the IDE file chooser for files and folders and calls back with the chosen ones (EDT). Tests replace it. */
+    internal var chooseFiles: ((List<VirtualFile>) -> Unit) -> Unit = { done ->
+        val descriptor = FileChooserDescriptorFactory.createAllButJarContentsDescriptor().withTitle("Attach Files")
         FileChooser.chooseFiles(descriptor, project, null) { files -> done(files) }
     }
 
@@ -137,11 +139,11 @@ class ChatBridge(
             }
             "send" -> {
                 val text = msg.str("text").orEmpty()
-                val images = chat.attachments.take(strings(msg["attachments"]))
-                if (text.isBlank() && images.isEmpty()) return
+                val attachments = chat.attachments.take(strings(msg["attachments"]))
+                if (text.isBlank() && attachments.isEmpty()) return
                 chat.unsentText = ""
                 remember(text)
-                chat.send(text, images)
+                chat.send(text, attachments)
                 branches.refresh()
             }
             "attachStart" -> {
@@ -149,7 +151,7 @@ class ChatBridge(
                 val name = displayName(msg.str("name"))
                 val size = msg.long("size") ?: 0
                 when {
-                    slotsUsed() >= Images.MAX_PER_MESSAGE -> refuse(id, "Couldn't attach $name: at most ${Images.MAX_PER_MESSAGE} images per message.")
+                    slotsUsed() >= Images.MAX_PER_MESSAGE -> refuse(id, tooManyImages(name))
                     size > Images.MAX_INPUT_BYTES -> refuse(id, "Couldn't attach $name: it is larger than 20 MB.")
                     else -> uploads.start(id, name)
                 }
@@ -171,7 +173,7 @@ class ChatBridge(
                 preparing.remove(id)
                 chat.attachments.remove(id)
             }
-            "pickImages" -> chooseImages { files -> files.forEach(::attachFile) }
+            "pickFiles" -> chooseFiles { files -> files.forEach(::attachPicked) }
             "permission" -> {
                 val requestId = msg.str("requestId") ?: return
                 val decision = msg.str("optionId")?.let(PermissionDecision::Option) ?: when (msg.str("decision")) {
@@ -272,7 +274,7 @@ class ChatBridge(
 
     /** Gives a (re)loaded page the chat's waiting attachments and unsent text, so a reload loses neither. */
     private fun restoreComposer() {
-        chat.attachments.all().forEach { post(attachmentMessage(it.id, it.name, it.thumb)) }
+        chat.attachments.all().forEach { post(attachmentMessage(it)) }
         chat.unsentText.takeIf { it.isNotEmpty() }?.let { text ->
             post(buildJsonObject {
                 put("type", "unsentText")
@@ -309,23 +311,49 @@ class ChatBridge(
         }
     }
 
-    private fun slotsUsed() = chat.attachments.size + uploads.count + preparing.size
+    /** Image slots taken: images waiting, and those still being uploaded or prepared. */
+    private fun slotsUsed() = chat.attachments.imageCount + uploads.count + preparing.size
 
-    private fun attachFile(file: VirtualFile) =
-        attachLocal(file.name) { if (file.length > Images.MAX_INPUT_BYTES) null else VfsUtilCore.loadBytes(file) }
+    /** Attaches a file or folder from the 📎 picker (see [attachFileOrPath]). */
+    private fun attachPicked(file: VirtualFile) = attachFileOrPath(file.name, file.path, !file.isDirectory) {
+        if (file.length > Images.MAX_INPUT_BYTES) null else VfsUtilCore.loadBytes(file)
+    }
+
+    /**
+     * Attaches the file or folder [fileName] at [path]: a file ([isFile]) with an image's name as a picture, its bytes
+     * read by [read] off the EDT (null when over 20 MB); anything else by its path.
+     */
+    private fun attachFileOrPath(fileName: String, path: String, isFile: Boolean, read: () -> ByteArray?) {
+        if (isFile && Images.isImageName(fileName)) attachLocal(fileName, read) else attachReference(fileName, path)
+    }
+
+    /**
+     * Attaches the file or folder at [path] by reference (see [FileAttachment]): its tile shows at once, as nothing is
+     * read. One already waiting is not added twice; one the message has no room for, or whose path can't be passed on
+     * exactly, is refused with a notice.
+     */
+    private fun attachReference(fileName: String, path: String) {
+        if (chat.attachments.hasFile(path)) return
+        val name = displayName(fileName)
+        if (!AttachedFiles.canQuote(path)) return chat.notice("Couldn't attach $name: its path has characters that can't be passed on.")
+        val attachment = FileAttachment("k${++pickSeq}", name, path)
+        if (chat.attachments.add(attachment)) post(attachmentMessage(attachment))
+        else chat.notice("Couldn't attach $name: at most ${PendingAttachments.MAX_FILES} files per message.")
+    }
 
     /** Whether files dropped on the panel are taken: not once the chat is dead, as the page's message box is then disabled. */
     fun acceptsDrops(): Boolean = session.state != SessionState.DEAD
 
     /**
-     * Attaches files dropped on the panel from outside the page (Finder, the Project view), as the 📎 picker does. A
-     * folder or other non-file is refused with a notice and no tile. Ignored when [acceptsDrops] is false. EDT only.
+     * Attaches files and folders dropped on the panel from outside the page (Finder, the Project view), as the 📎
+     * picker does. One that no longer exists is refused with a notice and no tile. Ignored when [acceptsDrops] is
+     * false. EDT only.
      */
     fun attachDropped(files: List<File>) {
         if (!acceptsDrops()) return
         for (file in files) {
-            if (file.isFile) attachLocal(file.name) { readCapped(file) }
-            else chat.notice("Couldn't attach ${displayName(file.name)}: ${Images.NOT_AN_IMAGE}.")
+            if (file.exists()) attachFileOrPath(file.name, file.absolutePath, file.isFile) { readCapped(file) }
+            else chat.notice("Couldn't attach ${displayName(file.name)}: it no longer exists.")
         }
     }
 
@@ -350,7 +378,7 @@ class ChatBridge(
         val id = "k${++pickSeq}"
         val name = displayName(fileName)
         if (slotsUsed() >= Images.MAX_PER_MESSAGE) {
-            chat.notice("Couldn't attach $name: at most ${Images.MAX_PER_MESSAGE} images per message.")
+            chat.notice(tooManyImages(name))
             return
         }
         post(buildJsonObject {
@@ -397,13 +425,16 @@ class ChatBridge(
                 if (!preparing.remove(id)) return@onEdt
                 when (outcome) {
                     is Prepared.Rejected -> refuse(id, "Couldn't attach $name: ${outcome.reason}.")
-                    is Prepared.Ok ->
-                        if (chat.attachments.add(Attachment(id, name, outcome.image, thumb, file))) post(attachmentMessage(id, name, thumb))
-                        else refuse(id, "Couldn't attach $name: at most ${Images.MAX_PER_MESSAGE} images per message.")
+                    is Prepared.Ok -> ImageAttachment(id, name, outcome.image, thumb, file).let { attachment ->
+                        if (chat.attachments.add(attachment)) post(attachmentMessage(attachment))
+                        else refuse(id, tooManyImages(name))
+                    }
                 }
             }
         }
     }
+
+    private fun tooManyImages(name: String) = "Couldn't attach $name: at most ${Images.MAX_PER_MESSAGE} images per message."
 
     /** Tells the page the attachment is gone and the chat why. */
     private fun refuse(id: String, notice: String) {
@@ -416,11 +447,15 @@ class ChatBridge(
         }.toString())
     }
 
-    private fun attachmentMessage(id: String, name: String, thumb: String) = buildJsonObject {
+    /** Shows [attachment] in the page's tray: an image by its thumbnail, a file reference by its name and path. */
+    private fun attachmentMessage(attachment: Attachment) = buildJsonObject {
         put("type", "attachment")
-        put("id", id)
-        put("name", name)
-        put("thumb", thumb)
+        put("id", attachment.id)
+        put("name", attachment.name)
+        when (attachment) {
+            is ImageAttachment -> put("thumb", attachment.thumb)
+            is FileAttachment -> put("path", attachment.path)
+        }
     }.toString()
 
     /** Stops history updates and drops abandoned uploads and in-flight preparations, which go with the page. Called when the page goes away. */
@@ -485,7 +520,7 @@ class ChatBridge(
 
     override fun queue(messages: List<QueuedMessage>) = post(buildJsonObject {
         put("type", "queue")
-        put("items", JsonArray(messages.map { ChatItem.UserText(it.id, it.text, it.images).toJson() }))
+        put("items", JsonArray(messages.map { ChatItem.UserText(it.id, it.text, it.images, attached = it.attached).toJson() }))
     }.toString())
 
     override fun insert(text: String) = post(buildJsonObject {

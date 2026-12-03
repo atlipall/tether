@@ -186,11 +186,18 @@ class AcpSession(
         }
     }
 
-    override fun send(text: String, prefix: String?, images: List<Image>, thumbs: List<String>, files: List<String>) {
+    override fun send(
+        text: String,
+        prefix: String?,
+        images: List<Image>,
+        thumbs: List<String>,
+        files: List<String>,
+        attached: List<String>,
+    ) {
         synchronized(lock) {
             if (state == SessionState.DEAD) return
             val payload = listOfNotNull(prefix?.takeIf { it.isNotBlank() }, text.takeIf { it.isNotEmpty() }).joinToString("\n\n")
-            val message = Queued(QueuedMessage(nextId("queued"), text, thumbs), payload, images, files)
+            val message = Queued(QueuedMessage(nextId("queued"), text, thumbs, attached), payload, images, files)
             if (ready && state == SessionState.IDLE) {
                 prompt(message)
             } else {
@@ -209,7 +216,7 @@ class AcpSession(
     private fun prompt(message: Queued) {
         val c = client ?: return
         val id = sessionId ?: return
-        val item = ChatItem.UserText(nextId("user"), message.shown.text, message.shown.images)
+        val item = ChatItem.UserText(nextId("user"), message.shown.text, message.shown.images, attached = message.shown.attached)
         imageFiles.keep(item.id, message.files)
         emit(item)
         val images = message.images.takeIf { agent?.images == true }.orEmpty()

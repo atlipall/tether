@@ -21,8 +21,10 @@ interface AgentSession {
 
     /**
      * Shows [text] (with [thumbs] of its images above it) in the chat; sends "[prefix]\n\n[text]" and [images] to the
-     * agent. [files] are the images' paths on disk ("" for one that has none), kept for [imageFile]. While a turn is
-     * running the message is queued instead (see [ChatListener.onQueue]) and enters the chat when it goes out.
+     * agent. [files] are the images' paths on disk ("" for one that has none), kept for [imageFile]. [attached] are the
+     * paths of files attached by reference, which [prefix] already names for the agent; the chat lists them with the
+     * message. While a turn is running the message is queued instead (see [ChatListener.onQueue]) and enters the chat
+     * when it goes out.
      */
     fun send(
         text: String,
@@ -30,6 +32,7 @@ interface AgentSession {
         images: List<Image> = emptyList(),
         thumbs: List<String> = emptyList(),
         files: List<String> = emptyList(),
+        attached: List<String> = emptyList(),
     )
 
     /** The path on disk of image [index] of user message [itemId], or null when it has none. */

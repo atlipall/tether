@@ -89,8 +89,8 @@ interface ChatListener {
     fun onDropped(messages: List<QueuedMessage>) {}
 }
 
-/** A message sent while a turn was running; [images] are thumbnails as for [ChatItem.UserText]. */
-data class QueuedMessage(val id: String, val text: String, val images: List<String>)
+/** A message sent while a turn was running; [images] and [attached] are as for [ChatItem.UserText]. */
+data class QueuedMessage(val id: String, val text: String, val images: List<String>, val attached: List<String> = emptyList())
 
 sealed interface PermissionDecision {
     data object Allow : PermissionDecision
@@ -239,6 +239,7 @@ class ChatSession(
     /** What [send] was given for one message, kept so [retry] can send it again. */
     private class Prompt(
         val text: String, val prefix: String?, val images: List<Image>, val thumbs: List<String>, val files: List<String>,
+        val attached: List<String>,
     )
 
     /**
@@ -369,9 +370,10 @@ class ChatSession(
 
     /**
      * Shows [text] (with [thumbs] of its images above it) in the chat; sends "[prefix]\n\n[text]" and [images] to
-     * Claude. [files] are the images' paths on disk, kept for [imageFile]. While a turn is running the message
+     * Claude. [files] are the images' paths on disk, kept for [imageFile]; [attached] are the paths of files attached by
+     * reference, which [prefix] already names, listed with the message. While a turn is running the message
      * is queued instead (see [ChatListener.onQueue]) and enters the chat when it goes out. `/remote-control [name]`
-     * without images is Tether's own (see [REMOTE_COMMAND]): it acts at once, even during a turn, and nothing goes to
+     * without attachments is Tether's own (see [REMOTE_COMMAND]): it acts at once, even during a turn, and nothing goes to
      * Claude.
      */
     override fun send(
@@ -380,17 +382,18 @@ class ChatSession(
         images: List<Image>,
         thumbs: List<String>,
         files: List<String>,
+        attached: List<String>,
     ) {
         synchronized(lock) {
             if (state == SessionState.DEAD) return
-            if (images.isEmpty()) SlashCommands.argsOf(text, REMOTE_COMMAND.name)?.let { return onRemoteCommand(it.ifEmpty { null }) }
+            if (images.isEmpty() && attached.isEmpty()) SlashCommands.argsOf(text, REMOTE_COMMAND.name)?.let { return onRemoteCommand(it.ifEmpty { null }) }
             val payload = listOfNotNull(prefix?.takeIf { it.isNotBlank() }, text.takeIf { it.isNotEmpty() }).joinToString("\n\n")
             val uuid = UUID.randomUUID().toString()
             val line = CliMessages.userContent(payload, images, uuid)
-            val prompt = Prompt(text, prefix, images, thumbs, files)
+            val prompt = Prompt(text, prefix, images, thumbs, files, attached)
             if (state == SessionState.IDLE) {
                 lastPrompt = prompt
-                val item = ChatItem.UserText(nextId("user"), text, thumbs)
+                val item = ChatItem.UserText(nextId("user"), text, thumbs, attached = attached)
                 imageFiles.keep(item.id, files)
                 anchors[item.id] = lastAnswer
                 emit(item)
@@ -398,7 +401,7 @@ class ChatSession(
                 beginRunning(Activity.Starting)
                 reportActivity()
             } else {
-                queue.addLast(Queued(QueuedMessage(nextId("queued"), text, thumbs), prompt, line, uuid))
+                queue.addLast(Queued(QueuedMessage(nextId("queued"), text, thumbs, attached), prompt, line, uuid))
                 notifyQueue()
             }
         }
@@ -408,7 +411,7 @@ class ChatSession(
     override fun retry() {
         synchronized(lock) {
             val prompt = lastPrompt.takeIf { state == SessionState.IDLE } ?: return
-            send(prompt.text, prompt.prefix, prompt.images, prompt.thumbs, prompt.files)
+            send(prompt.text, prompt.prefix, prompt.images, prompt.thumbs, prompt.files, prompt.attached)
         }
     }
 
@@ -1123,7 +1126,7 @@ class ChatSession(
         val next = queue.removeFirstOrNull()
         if (next != null) {
             notifyQueue()
-            val item = ChatItem.UserText(nextId("user"), next.shown.text, next.shown.images)
+            val item = ChatItem.UserText(nextId("user"), next.shown.text, next.shown.images, attached = next.shown.attached)
             imageFiles.keep(item.id, next.prompt.files)
             anchors[item.id] = lastAnswer
             emit(item)

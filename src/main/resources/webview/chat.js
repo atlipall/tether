@@ -163,6 +163,8 @@
     return out;
   }
   const shortPath = (p) => p.split('/').slice(-2).join('/');
+  /** The last part of [path], whichever separator it uses. */
+  const baseName = (path) => path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path;
   /** A page-created image whose src is a data: URL the IDE built from validated bytes; anything else becomes alt text. */
   const imageOrAlt = (src, alt) => (typeof src === 'string' && DATA_IMG.test(src) ? h('img', { src, alt }) : h('span', { class: 'img-alt' }, alt));
 
@@ -388,6 +390,8 @@
     }
     const images = Array.isArray(item.images) ? item.images : [];
     if (images.length) el.append(h('div', { class: 'thumbs' }, ...images.map((src, index) => openableImage(src, '[image]', { item: item.id, index }))));
+    const attached = Array.isArray(item.attached) ? item.attached.filter((p) => typeof p === 'string') : [];
+    if (attached.length) el.append(h('div', { class: 'attached' }, ...attached.map((path) => fileLink(baseName(path), path))));
     const request = explainRequest(item.text);
     if (request) renderExplainRequest(el, request, item.id);
     else if (item.text) el.append(withLinks(item.text));
@@ -484,14 +488,14 @@
 
   /**
    * Messages sent while the agent works wait here, under the log, until their turn starts; then they enter the log.
-   * Only a text message can be edited: its images could not go back to the tray.
+   * Only a text message can be edited: its attachments could not go back to the tray.
    */
   function setQueue(list) {
     const queued = Array.isArray(list) ? list : [];
     queueEl.textContent = '';
     for (const m of queued) {
       if (!m || typeof m.id !== 'string') continue;
-      const editable = !(Array.isArray(m.images) && m.images.length);
+      const editable = !(Array.isArray(m.images) && m.images.length) && !(Array.isArray(m.attached) && m.attached.length);
       const el = h('div');
       renderUser(el, m);
       el.classList.add('queued');
@@ -1701,8 +1705,26 @@
   function addTile(id, name) {
     const tile = h('div', { class: 'tile loading', title: name },
       h('span', { class: 'img-alt' }, '…'),
-      h('button', { class: 'tile-x', 'data-action': 'detach', 'data-id': id, title: 'Remove image', 'aria-label': 'Remove image' }, glyph('close')));
-    pending.set(id, { el: tile, ready: false });
+      removeButton(id, 'Remove image'));
+    pending.set(id, { el: tile, ready: false, image: true });
+    attachEl.append(tile);
+    attachEl.hidden = false;
+  }
+
+  /** How many image tiles are in the tray, loading or ready; file tiles don't count against [MAX_ATTACH]. */
+  const imageTiles = () => [...pending.values()].filter((p) => p.image).length;
+
+  const removeButton = (id, label) =>
+    h('button', { class: 'tile-x', 'data-action': 'detach', 'data-id': id, title: label, 'aria-label': label }, glyph('close'));
+
+  /** A link that opens the file at absolute [path] in the editor, named [name], with the full path as its tooltip. */
+  const fileLink = (name, path) => resolvedFileLink({ target: path }, { class: 'file attached-file', title: path },
+    glyph('doc'), h('span', { class: 'attached-name' }, name));
+
+  /** A file attached by reference: its name, which opens it, in a tile that is ready at once (nothing is read). */
+  function addFileTile(id, name, path) {
+    const tile = h('div', { class: 'tile file-tile' }, fileLink(name, path), removeButton(id, 'Remove file'));
+    pending.set(id, { el: tile, ready: true, image: false });
     attachEl.append(tile);
     attachEl.hidden = false;
   }
@@ -1724,12 +1746,17 @@
   }
 
   /**
-   * The IDE validated the image: show its thumbnail (or [image]); or it refused it (a notice in the log says why); or
-   * it is still being prepared: a loading tile that blocks Send.
+   * The IDE took an attachment, or refused it (a notice in the log says why). One with a `path` is a file attached by
+   * reference, ready at once. An image shows its thumbnail (or [image]) once validated, and until then a loading tile
+   * that blocks Send.
    */
   function setAttachment(msg) {
     if (typeof msg.id !== 'string') return;
     if (msg.failed === true) { removeTile(msg.id); return; }
+    if (typeof msg.path === 'string') {
+      if (!pending.has(msg.id)) addFileTile(msg.id, typeof msg.name === 'string' ? msg.name : baseName(msg.path), msg.path);
+      return;
+    }
     if (!pending.has(msg.id)) addTile(msg.id, typeof msg.name === 'string' ? msg.name : '');
     if (msg.loading === true) return;
     const p = pending.get(msg.id);
@@ -1750,7 +1777,7 @@
     addTile(id, name);
     send({ type: 'attachStart', id, name, size: file.size });
     if (file.size > MAX_INPUT) return;
-    if (pending.size > MAX_ATTACH) return;
+    if (imageTiles() > MAX_ATTACH) return;
     if (file.type && !/^image\//.test(file.type)) { send({ type: 'attachEnd', id }); return; }
     const reader = new FileReader();
     reader.onload = () => {
@@ -1812,7 +1839,7 @@
 
   /**
    * Empties the box after a send as an edit, not by setting its value, so Undo straight afterwards brings the text
-   * back to fix and send again. The images went with the message and don't come back.
+   * back to fix and send again. The attachments went with the message and don't come back.
    */
   function clearSentText(queued) {
     const text = input.value;
@@ -2048,7 +2075,7 @@
   }
   modelBtn.addEventListener('click', openModelDialog);
   modelDialog.addEventListener('click', closeOnBackdropClick);
-  attachBtn.addEventListener('click', () => send({ type: 'pickImages' }));
+  attachBtn.addEventListener('click', () => send({ type: 'pickFiles' }));
 
   /**
    * The image files on a clipboard (Cmd+V of a screenshot): pasted anywhere on the page, they become attachments,

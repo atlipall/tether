@@ -1,5 +1,6 @@
 package tether.session
 
+import tether.context.AttachedFiles
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -188,6 +189,24 @@ class SessionStoreTest {
                 ChatItem.UserText("h-2", "ctx only"),
                 ChatItem.AssistantText("h-3", "b", false),
                 ChatItem.AssistantText("h-4", "c", false),
+            ),
+            store.read(cwd, "s1").items)
+    }
+
+    @Test fun transcriptListsTheFilesAMessageAttached() {
+        val store = SessionStore(tmp.root)
+        val note = AttachedFiles.note(listOf("/tmp/a.log", "/tmp/Q3 report.pdf"))
+        write(store, "s1", 1,
+            user("[IDE] The user is looking at `a.ts`.\n\n$note\n\nsummarise"),
+            assistant("a"),
+            user(note!!),
+            assistant("b"))
+        assertEquals(
+            listOf(
+                ChatItem.UserText("h-0", "summarise", attached = listOf("/tmp/a.log", "/tmp/Q3 report.pdf")),
+                ChatItem.AssistantText("h-1", "a", false),
+                ChatItem.UserText("h-2", "", attached = listOf("/tmp/a.log", "/tmp/Q3 report.pdf")),
+                ChatItem.AssistantText("h-3", "b", false),
             ),
             store.read(cwd, "s1").items)
     }

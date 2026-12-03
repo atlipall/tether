@@ -1,5 +1,6 @@
 package tether.session
 
+import tether.context.AttachedFiles
 import tether.cli.CliPrompts
 import tether.cli.SlashCommands
 import tether.cli.bool
@@ -95,9 +96,9 @@ class SessionStore(private val claudeHome: File) {
                 val obj = parseJsonObject(line) ?: continue
                 if (startedAt == null) startedAt = obj.str("timestamp")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
                 when (obj.str("type")) {
-                    "user" -> userText(obj)?.let {
-                        if (title.first == null) title.first = it
-                        items += ChatItem.UserText("h-${items.size}", it)
+                    "user" -> userMessage(obj)?.let {
+                        if (title.first == null) title.first = it.text.ifBlank { null }
+                        items += ChatItem.UserText("h-${items.size}", it.text, attached = it.attached)
                     }
                     "assistant" -> {
                         assistantText(obj)?.let { items += ChatItem.AssistantText("h-${items.size}", it, false) }
@@ -176,7 +177,7 @@ class SessionStore(private val claudeHome: File) {
                 if (title.first != null && !titled) continue
                 val obj = parseJsonObject(line) ?: continue
                 when (obj.str("type")) {
-                    "user" -> if (title.first == null) title.first = userText(obj)
+                    "user" -> if (title.first == null) title.first = userMessage(obj)?.text?.ifBlank { null }
                     CUSTOM_TITLE -> title.add(obj)
                 }
             }
@@ -203,17 +204,24 @@ class SessionStore(private val claudeHome: File) {
         }
     }
 
-    /** The text the user typed, under one `[image]` per image they attached (the plugin keeps no image data). */
-    private fun userText(obj: JsonObject): String? {
+    /** What the user sent: the [text] they typed ("" when none) and the paths of the files they [attached]. */
+    private class UserMessage(val text: String, val attached: List<String>)
+
+    /**
+     * The message the user sent: its text under one `[image]` per image they attached (the plugin keeps no image data),
+     * and the files its [AttachedFiles] note names. Null for CLI markup and for a line with nothing the user sent.
+     */
+    private fun userMessage(obj: JsonObject): UserMessage? {
         if (obj.bool("isMeta") == true || obj.bool("isSidechain") == true) return null
         val content = obj.obj("message")?.get("content")
         val text = textOf(content)
         if (text != null && (CliPrompts.isFromCli(text) || text.startsWith("[Request interrupted"))) return null
-        val typed = text?.let(::stripIdeNote)
+        val attached = ArrayList<String>()
+        val typed = text?.let { stripIdeNotes(it, attached) }
         val images = (content as? JsonArray).orEmpty().count { (it as? JsonObject)?.str("type") == "image" }
-        if (images == 0) return typed
-        val marks = List(images) { IMAGE_MARK }.joinToString(" ")
-        return if (typed == null) marks else "$marks\n$typed"
+        val marks = List(images) { IMAGE_MARK }.joinToString(" ").ifEmpty { null }
+        val shown = listOfNotNull(marks, typed).joinToString("\n")
+        return if (shown.isEmpty() && attached.isEmpty()) null else UserMessage(shown, attached)
     }
 
     private fun assistantText(obj: JsonObject): String? {
@@ -245,10 +253,16 @@ class SessionStore(private val claudeHome: File) {
         return SlashCommands.typed(content)?.let { ChatItem.UserText(id, it) }
     }
 
-    /** Drops every leading "[IDE] " note (a message can carry an edit note and a context note); null when only notes remain. */
-    private fun stripIdeNote(text: String): String? {
+    /**
+     * Drops every leading "[IDE] " note (a message can carry an edit, a context and an attached-files note), adding the
+     * paths an [AttachedFiles] note names to [attached]; null when only notes remain.
+     */
+    private fun stripIdeNotes(text: String, attached: MutableList<String>): String? {
         var rest = text
-        while (rest.startsWith("[IDE] ")) rest = rest.substringAfter("\n\n", "")
+        while (rest.startsWith("[IDE] ")) {
+            AttachedFiles.paths(rest)?.let(attached::addAll)
+            rest = rest.substringAfter("\n\n", "")
+        }
         return rest.takeIf { it.isNotBlank() }
     }
 

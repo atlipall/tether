@@ -826,9 +826,9 @@ class ChatBridgeTest : BasePlatformTestCase() {
     fun testPickedFilesBecomeAttachments() {
         val file = myFixture.addFileToProject("pics/blue.png", "").virtualFile
         WriteAction.runAndWait<IOException> { file.setBinaryContent(TestImages.bytes(TestImages.BLUE_PNG_BASE64)) }
-        bridge.chooseImages = { done -> done(listOf(file)) }
+        bridge.chooseFiles = { done -> done(listOf(file)) }
         bridge.handle("""{"type":"ready"}""")
-        bridge.handle("""{"type":"pickImages"}""")
+        bridge.handle("""{"type":"pickFiles"}""")
         val shown = lastAttachment()
         assertEquals("k1", shown.str("id"))
         assertEquals("blue.png", shown.str("name"))
@@ -852,15 +852,46 @@ class ChatBridgeTest : BasePlatformTestCase() {
         assertEquals(1, chat.attachments.size)
     }
 
-    fun testDroppedNonImagesAndFoldersAreRefusedWithANotice() {
+    fun testDroppedNonImagesAndFoldersAreAttachedByPath() {
         val text = droppedFile("notes.txt", "hello".toByteArray())
         val folder = createTempDirectory().toFile()
         bridge.handle("""{"type":"ready"}""")
-        bridge.attachDropped(listOf(text, folder))
+        bridge.attachDropped(listOf(text, folder, text))
+        val shown = posted.filter { it.str("type") == "attachment" }
+        assertEquals(listOf(text.absolutePath, folder.absolutePath), shown.map { it.str("path") })
+        assertEquals(listOf("notes.txt", folder.name), shown.map { it.str("name") })
+        assertTrue("nothing is read, so no tile waits", shown.none { it.bool("loading") == true })
+        assertEquals("the same file twice is attached once", 2, chat.attachments.size)
+        assertTrue(notices().isEmpty())
+    }
+
+    fun testAFileDroppedAfterItWasDeletedIsRefused() {
+        val gone = File(createTempDirectory().toFile(), "gone.log")
+        bridge.handle("""{"type":"ready"}""")
+        bridge.attachDropped(listOf(gone))
         assertEquals(0, chat.attachments.size)
-        assertEquals(1, posted.count { it.str("type") == "attachment" && it.bool("failed") == true })
-        assertTrue("a folder gets no tile", posted.none { it.str("type") == "attachment" && it.str("name") == folder.name })
-        assertEquals(listOf("notes.txt", folder.name), notices().map { it!!.substringAfter("Couldn't attach ").substringBefore(":") })
+        assertEquals("Couldn't attach gone.log: it no longer exists.", notices().single())
+    }
+
+    fun testPickedNonImagesAreAttachedByPath() {
+        val file = myFixture.addFileToProject("docs/spec.pdf", "%PDF").virtualFile
+        bridge.chooseFiles = { done -> done(listOf(file)) }
+        bridge.handle("""{"type":"ready"}""")
+        bridge.handle("""{"type":"pickFiles"}""")
+        val shown = lastAttachment()
+        assertEquals("spec.pdf", shown.str("name"))
+        assertEquals(file.path, shown.str("path"))
+        assertNull(shown.str("thumb"))
+        assertEquals(1, chat.attachments.size)
+    }
+
+    fun testAReloadedPageGetsItsFileTilesBack() {
+        val text = droppedFile("notes.txt", "hello".toByteArray())
+        bridge.handle("""{"type":"ready"}""")
+        bridge.attachDropped(listOf(text))
+        posted.clear()
+        bridge.handle("""{"type":"ready"}""")
+        assertEquals(text.absolutePath, lastAttachment().str("path"))
     }
 
     fun testDropsOnADeadChatAreIgnored() {
@@ -884,9 +915,9 @@ class ChatBridgeTest : BasePlatformTestCase() {
     fun testPickedFileShowsALoadingTileBeforeItsThumbnail() {
         val file = myFixture.addFileToProject("pics/blue.png", "").virtualFile
         WriteAction.runAndWait<IOException> { file.setBinaryContent(TestImages.bytes(TestImages.BLUE_PNG_BASE64)) }
-        bridge.chooseImages = { done -> done(listOf(file)) }
+        bridge.chooseFiles = { done -> done(listOf(file)) }
         bridge.handle("""{"type":"ready"}""")
-        bridge.handle("""{"type":"pickImages"}""")
+        bridge.handle("""{"type":"pickFiles"}""")
         val attachments = posted.filter { it.str("type") == "attachment" }
         assertEquals(2, attachments.size)
         assertEquals("k1", attachments[0].str("id"))

@@ -7,6 +7,7 @@ import tether.cli.PermissionMode
 import tether.cli.SessionLaunch
 import tether.cli.SlashCommand
 import tether.cli.SlashCommands
+import tether.context.AttachedFiles
 import tether.context.ContextNotes
 import tether.context.EditorContext
 import tether.git.PullRequest
@@ -15,6 +16,8 @@ import tether.git.WorkingTrees
 import tether.git.WorktreeBranches
 import tether.git.currentBranch
 import tether.image.Attachment
+import tether.image.FileAttachment
+import tether.image.ImageAttachment
 import tether.image.ImageFiles
 import tether.image.PendingAttachments
 import com.intellij.openapi.diagnostic.ControlFlowException
@@ -703,14 +706,20 @@ class Chat(
         null
     }
 
-    /** Images waiting above this chat's message box; [send] takes them out. EDT only. */
+    /** Images and file references waiting above this chat's message box; [send] takes them out. EDT only. */
     val attachments = PendingAttachments()
 
     /** This chat's images on disk, for opening in the editor: attachments are written as they are prepared. Deleted when the chat is disposed. */
     val imageFiles = ImageFiles()
 
     /** A message on its way out. [bare] goes out without any note, as a slash command must start the message. */
-    private class Outgoing(val text: String, val edits: String?, val images: List<Attachment>, val bare: Boolean) {
+    private class Outgoing(
+        val text: String,
+        val edits: String?,
+        val images: List<ImageAttachment>,
+        val files: List<FileAttachment>,
+        val bare: Boolean,
+    ) {
         /** Whether [git] was looked up; the git note comes before the editor context. */
         var gitResolved = false
         var git: String? = null
@@ -730,18 +739,20 @@ class Chat(
     /**
      * EDT only (the edit note saves documents, the context reads the editor). Ignored while the session is dead.
      * The first message starts the agent; if that fails at once, [text] goes back into the message box.
-     * Claude gets the edit note, then the git note, then the editor-context note, then [text], then the [images]; the
-     * chat shows [text] under the images' thumbnails. Image bytes are dropped once the line is written to the CLI;
-     * each image's [Attachment.file] stays for opening it in the editor.
+     * Claude gets the edit note, then the git note, then the editor-context note, then the [AttachedFiles] note naming
+     * the [attachments] that are files, then [text], then the images; the chat shows [text] under the images'
+     * thumbnails and the attached files. Image bytes are dropped once the line is written to the CLI; each image's
+     * [ImageAttachment.file] stays for opening it in the editor.
      * A slash command ([SlashCommands.isInvocation]) gets no notes, since anything before it would turn it into an
-     * ordinary prompt; its edit and git notes go with the next message instead, which gets its own editor context.
+     * ordinary prompt; its edit and git notes go with the next message instead, which gets its own editor context. Its
+     * attached files' paths are added to its arguments instead.
      * The edit note is taken now. The git note is read in the background, and when the symbol at the caret is not cached
      * it is looked up there too: the message goes out (and its bubble appears) once both are back, behind any earlier
      * message still waiting.
      */
-    fun send(text: String, images: List<Attachment> = emptyList()) {
+    fun send(text: String, attachments: List<Attachment> = emptyList()) {
         if (session.state == SessionState.DEAD) return
-        if (text.isBlank() && images.isEmpty()) return
+        if (text.isBlank() && attachments.isEmpty()) return
         if (!started) {
             start()
             if (session.state == SessionState.DEAD) return insert(text)
@@ -749,7 +760,7 @@ class Chat(
         adoptBranch()
         val bare = SlashCommands.isInvocation(text)
         val edits = if (bare) null else editNote(this)
-        outbox += Outgoing(text, edits, images, bare)
+        outbox += Outgoing(text, edits, attachments.filterIsInstance<ImageAttachment>(), attachments.filterIsInstance<FileAttachment>(), bare)
         pump()
     }
 
@@ -843,15 +854,29 @@ class Chat(
     /** Sends [message] with its notes and [context] before it, or with none when it is [Outgoing.bare]. */
     private fun deliver(message: Outgoing, context: String?) {
         if (disposed || session.state == SessionState.DEAD) return
-        val prefix = if (message.bare) null else joinNotes(message.edits, heldGitNote, message.git, context).also { heldGitNote = null }
+        val paths = message.files.map { it.path }
+        val text = if (message.bare) withArguments(message.text, paths) else message.text
+        val prefix = if (message.bare) null else joinNotes(message.edits, heldGitNote, message.git, context, AttachedFiles.note(paths)).also { heldGitNote = null }
         session.send(
-            message.text,
+            text,
             prefix,
             message.images.map { it.image },
             message.images.map { it.thumb },
             message.images.map { it.file },
+            paths,
         )
     }
+
+    /**
+     * Slash command [text] with [paths] added as arguments. A path holding a space, a tab, a quote or a backslash goes
+     * in double quotes, with its quotes and backslashes escaped.
+     */
+    private fun withArguments(text: String, paths: List<String>): String =
+        (listOf(text.trimEnd()) + paths.map(::argument)).joinToString(" ")
+
+    private fun argument(path: String): String =
+        if (path.none { it == ' ' || it == '\t' || it == '"' || it == '\\' || it == '\'' }) path
+        else "\"" + path.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
     private fun joinNotes(vararg notes: String?): String? = notes.filterNotNull().joinToString("\n\n").ifEmpty { null }
 

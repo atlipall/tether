@@ -72,6 +72,12 @@ object Images {
     const val PREVIEW_BYTES = 512 * 1024
     const val JPEG_QUALITY = 0.85f
 
+    /** The file extensions (lower case) of the images Tether sends as pictures rather than as file references. */
+    val EXTENSIONS = setOf("png", "jpg", "jpeg", "gif", "webp", "heic", "heif")
+
+    /** Whether a file called [name] is sent as a picture: its extension is one of [EXTENSIONS], in any case. */
+    fun isImageName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in EXTENSIONS
+
     const val NOT_AN_IMAGE = "not a PNG, JPEG, GIF, WebP or HEIC image"
     const val UNREADABLE = "the image can't be read"
     const val TOO_MANY_PIXELS = "the image is too large to process"

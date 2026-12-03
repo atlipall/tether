@@ -25,7 +25,8 @@ import tether.testutil.git
 import tether.testutil.gitAvailable
 import tether.testutil.Fx
 import tether.testutil.TestImages
-import tether.image.Attachment
+import tether.image.FileAttachment
+import tether.image.ImageAttachment
 import tether.image.Image
 import tether.image.ImageType
 import com.intellij.openapi.fileEditor.FileDocumentManager
@@ -1341,7 +1342,7 @@ class ChatsTest : BasePlatformTestCase() {
     }
 
     private fun attachment(id: String) =
-        Attachment(id, "$id.png", Image(ImageType.PNG, TestImages.bytes(TestImages.BLUE_PNG_BASE64), 4, 4), "data:image/png;base64,T$id")
+        ImageAttachment(id, "$id.png", Image(ImageType.PNG, TestImages.bytes(TestImages.BLUE_PNG_BASE64), 4, 4), "data:image/png;base64,T$id")
 
     fun testClosingAChatDeletesItsImageFiles() {
         settings.attachEditorContext = false
@@ -1507,6 +1508,38 @@ class ChatsTest : BasePlatformTestCase() {
         chat.selectAgent("claude")
         chat.send("what is this?", chat.attachments.take(listOf("a")))
         assertEquals(listOf(listOf(TestImages.BLUE_PNG_BASE64)), connections.single().userImages())
+    }
+
+    fun testAttachedFilesGoToClaudeAsANoteAndAreListedWithTheMessage() {
+        settings.attachEditorContext = false
+        val chat = chats.open(ChatSpec.inProject(root))
+        val view = RecordingView().also(chat::attach)
+        chat.send("summarise these", listOf(FileAttachment("f1", "a.log", "/tmp/a.log"), FileAttachment("f2", "Q3 report.pdf", "/tmp/Q3 report.pdf")))
+        assertEquals(
+            listOf("[IDE] The user attached these to the message (read them as needed): `/tmp/a.log`, `/tmp/Q3 report.pdf`.\n\nsummarise these"),
+            connections.single().userMessages(),
+        )
+        val shown = view.items.filterIsInstance<ChatItem.UserText>().single()
+        assertEquals("summarise these", shown.text)
+        assertEquals(listOf("/tmp/a.log", "/tmp/Q3 report.pdf"), shown.attached)
+    }
+
+    fun testASlashCommandGetsItsAttachedFilesAsArguments() {
+        val chat = chats.open(ChatSpec.inProject(root))
+        chat.send("/review", listOf(FileAttachment("f1", "a.kt", "/tmp/a.kt"), FileAttachment("f2", "b c.kt", "/tmp/b c.kt")))
+        assertEquals(listOf("/review /tmp/a.kt \"/tmp/b c.kt\""), connections.single().userMessages())
+    }
+
+    fun testAQuoteInAnAttachedPathIsEscapedInTheArguments() {
+        val chat = chats.open(ChatSpec.inProject(root))
+        chat.send("/review", listOf(FileAttachment("f1", "x", "/tmp/say \"hi\".kt")))
+        assertEquals(listOf("/review \"/tmp/say \\\"hi\\\".kt\""), connections.single().userMessages())
+    }
+
+    fun testRemoteControlWithAFileAttachedGoesToClaudeAsACommand() {
+        val chat = chats.open(ChatSpec.inProject(root))
+        chat.send("/remote-control", listOf(FileAttachment("f1", "a.kt", "/tmp/a.kt")))
+        assertEquals(listOf("/remote-control /tmp/a.kt"), connections.single().userMessages())
     }
 
     fun testAFailedFirstStartPutsTheMessageBack() {

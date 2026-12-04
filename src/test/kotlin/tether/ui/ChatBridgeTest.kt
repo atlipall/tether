@@ -20,6 +20,8 @@ import tether.settings.TetherSettings
 import tether.testutil.FakeConnection
 import tether.testutil.TestImages
 import com.intellij.openapi.application.WriteAction
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
 import java.io.File
 import java.io.IOException
 import kotlin.io.path.createTempDirectory
@@ -121,6 +123,34 @@ class ChatBridgeTest : BasePlatformTestCase() {
         assertEquals("user", posted.last { it.str("type") == "item" }.obj("item")!!.str("kind"))
         assertEquals("RUNNING", posted.last { it.str("type") == "state" }.str("state"))
         assertEquals(SessionState.IDLE, other.session.state)
+    }
+
+    fun testCopyPutsTheTextAndItsHtmlOnTheClipboard() {
+        val copied = mutableListOf<Transferable>()
+        bridge.copyToClipboard = { copied += it }
+        bridge.handle("""{"type":"copy","reqId":7,"text":"**hi**","html":"<p><strong>hi</strong></p>"}""")
+        bridge.handle("""{"type":"copy","reqId":8,"text":"plain only"}""")
+        assertEquals(listOf(7L to true, 8L to true), posted.filter { it.str("type") == "copied" }.map { it.long("reqId") to it.bool("ok") })
+        val (rich, plain) = copied
+        assertEquals("**hi**", rich.getTransferData(DataFlavor.stringFlavor))
+        assertEquals("<p><strong>hi</strong></p>", rich.getTransferData(DataFlavor.allHtmlFlavor))
+        assertEquals("plain only", plain.getTransferData(DataFlavor.stringFlavor))
+        assertFalse(plain.isDataFlavorSupported(DataFlavor.allHtmlFlavor))
+    }
+
+    fun testATooLongCopyIsRefusedAndReportedAsNotCopied() {
+        val copied = mutableListOf<Transferable>()
+        bridge.copyToClipboard = { copied += it }
+        val text = "x".repeat(ChatBridge.MAX_COPY_CHARS + 1)
+        bridge.handle(buildJsonObject { put("type", "copy"); put("reqId", 3); put("text", text) }.toString())
+        assertTrue(copied.isEmpty())
+        assertEquals(false, posted.single { it.str("type") == "copied" && it.long("reqId") == 3L }.bool("ok"))
+    }
+
+    fun testACopyTheClipboardRefusesIsReportedAsNotCopied() {
+        bridge.copyToClipboard = { throw IllegalStateException("clipboard busy") }
+        bridge.handle("""{"type":"copy","reqId":4,"text":"hi"}""")
+        assertEquals(false, posted.single { it.str("type") == "copied" }.bool("ok"))
     }
 
     fun testShowChangesOpensThisChatsChanges() {

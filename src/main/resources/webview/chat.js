@@ -207,6 +207,7 @@
         case 'agent': setAgent(msg); break;
         case 'activity': setActivity(msg); break;
         case 'resolved': answer(msg.reqId, msg.paths); break;
+        case 'copied': answer(msg.reqId, msg.ok); break;
         case 'images': answer(msg.reqId, msg.images || {}); break;
         case 'files': answer(msg.reqId, Array.isArray(msg.items) ? msg.items : []); break;
         case 'insert': insertText(msg.text); break;
@@ -516,8 +517,33 @@
     try { html = marked.parse(text || ''); } finally { slots = imgSlots; imgSlots = null; }
     el.innerHTML = DOMPurify.sanitize(html, SANITIZE);
     const images = placeImages(el, slots);
-    if (!streaming) { linkify(el); resolveImages(images); }
+    if (!streaming) { linkify(el); resolveImages(images); addCodeCopyButtons(el); }
   }
+
+  /**
+   * The two kinds of copy control, by their data-copy: an icon button on a code block, named by its aria-label, and the
+   * Copy Reply link of a result line, named by its text. [resting] is what each shows when it isn't reporting a copy.
+   */
+  const COPY_KINDS = {
+    code: { label: 'Copy code', resting: () => [glyph('copy')] },
+    reply: { label: null, resting: () => ['Copy reply'] },
+  };
+
+  /** A copy control of [kind] (a key of [COPY_KINDS]) with [attrs] for its look and tooltip. */
+  const copyControl = (kind, attrs) =>
+    h('button', { 'data-action': 'copy', 'data-copy': kind, 'aria-label': COPY_KINDS[kind].label, ...attrs }, ...COPY_KINDS[kind].resting());
+
+  /** Puts each code block in [root] in a box with an icon button that copies the block's text. */
+  function addCodeCopyButtons(root) {
+    for (const pre of root.querySelectorAll('pre')) {
+      const block = h('div', { class: 'code-block' });
+      pre.replaceWith(block);
+      block.append(pre, copyControl('code', { class: 'copy', title: COPY_KINDS.code.label }));
+    }
+  }
+
+  /** The markdown each finished assistant message was rendered from, for the Copy Reply link of its turn. */
+  const replySource = new WeakMap();
 
   /** An assistant message as markdown, or a local command's output (such as /usage) as the plain text it is. */
   function renderAssistant(el, item) {
@@ -525,6 +551,71 @@
     if (item.commandOutput) el.textContent = item.text;
     else renderMarkdown(el, item.text, item.streaming);
     el.toggleAttribute('aria-busy', !!item.streaming);
+    if (item.streaming || item.commandOutput || !item.text) replySource.delete(el);
+    else replySource.set(el, String(item.text));
+  }
+
+  /** The markdown of the reply of the turn that result [el] ends: its last finished assistant message in the log, or null. */
+  function replyBefore(el) {
+    for (let x = el.previousElementSibling; x && !x.classList.contains('user'); x = x.previousElementSibling) {
+      if (replySource.has(x)) return replySource.get(x);
+    }
+    return null;
+  }
+
+  /** [markdown] as sanitized HTML for the clipboard, so apps that take formatting paste it formatted; images are left out. */
+  const clipboardHtml = (markdown) => DOMPurify.sanitize(marked.parse(markdown), SANITIZE);
+
+  /** What [button] copies: a code block's text, or its turn's reply as markdown with an HTML form beside it; null when gone. */
+  function copyOf(button) {
+    if (button.dataset.copy === 'code') return { text: button.parentElement.querySelector('pre').textContent.replace(/\n$/, '') };
+    const result = button.closest('.result');
+    const reply = result && replyBefore(result);
+    return reply ? { text: reply, html: clipboardHtml(reply) } : null;
+  }
+
+  /** Asks the IDE to put what [button] copies on the clipboard and shows whether it did once the IDE answers. */
+  function copyFrom(button) {
+    const copy = copyOf(button);
+    if (!copy) return showCopied(button, false);
+    const reqId = expectReply((ok) => showCopied(button, ok === true));
+    send({ type: 'copy', reqId, ...copy });
+  }
+
+  /** How long a copy control shows whether it copied. */
+  const COPIED_MS = 1500;
+  /** The timer that puts each copy control back after it shows whether it copied. */
+  const copiedTimers = new WeakMap();
+
+  /**
+   * Shows on [button] for a moment whether its copy [ok]: a check and "Copied", or an alert and "Couldn’t copy". The
+   * page's status line says the same, so a screen reader announces it. A control a re-render has removed shows nothing.
+   */
+  function showCopied(button, ok) {
+    if (!button.isConnected) return;
+    const kind = COPY_KINDS[button.dataset.copy];
+    const result = ok ? 'Copied' : 'Couldn’t copy';
+    clearTimeout(copiedTimers.get(button));
+    button.classList.toggle('copied', ok);
+    button.classList.toggle('copy-failed', !ok);
+    if (kind.label) {
+      button.replaceChildren(glyph(ok ? 'check' : 'alert'));
+      button.setAttribute('aria-label', result);
+    } else button.replaceChildren(glyph(ok ? 'check' : 'alert'), ' ' + result);
+    announce(result);
+    copiedTimers.set(button, setTimeout(() => {
+      copiedTimers.delete(button);
+      button.classList.remove('copied', 'copy-failed');
+      button.replaceChildren(...kind.resting());
+      if (kind.label) button.setAttribute('aria-label', kind.label);
+    }, COPIED_MS));
+  }
+
+  const copyStatus = document.getElementById('copy-status');
+  /** Says [text] to screen readers through the hidden status line, again even when it is the same as last time. */
+  function announce(text) {
+    copyStatus.textContent = '';
+    requestAnimationFrame(() => { copyStatus.textContent = text; });
   }
 
   /** Replaces each image marker with its alt text in a trusted span; returns { span, href, alt } for each. */
@@ -1164,16 +1255,18 @@
       if (r.durationMs != null) parts.push((r.durationMs / 1000).toFixed(1) + 's');
       line.textContent = 'Done' + (parts.length ? ' · ' + parts.join(' · ') : '');
     }
-    if (!files.length) {
-      if (!r.problem) el.append(line);
-      return;
+    if (files.length) {
+      const sum = (key) => files.reduce((n, f) => n + (Number(f[key]) || 0), 0);
+      if (line.textContent) line.append(' · ');
+      line.append(files.length + (files.length === 1 ? ' file' : ' files') + ' changed ',
+        lineCounts(sum('added'), sum('removed')), ' · ',
+        h('button', { class: 'link', 'data-action': 'turnChanges', 'data-id': r.id }, 'View all changes'));
     }
-    el.append(line);
-    const sum = (key) => files.reduce((n, f) => n + (Number(f[key]) || 0), 0);
-    if (line.textContent) line.append(' · ');
-    line.append(files.length + (files.length === 1 ? ' file' : ' files') + ' changed ',
-      lineCounts(sum('added'), sum('removed')), ' · ',
-      h('button', { class: 'link', 'data-action': 'turnChanges', 'data-id': r.id }, 'View all changes'));
+    if (!r.problem && replyBefore(el)) {
+      line.append(line.textContent ? ' · ' : '', copyControl('reply', { class: 'link copy-reply', title: 'Copy as formatted text and Markdown' }));
+    }
+    if (!r.problem || files.length) el.append(line);
+    if (!files.length) return;
     const all = files.length <= TURN_FILES_SHOWN || expandedTools.has(r.id);
     const list = h('div', { class: 'tool-detail turn-files' + (all ? '' : ' clipped') });
     files.forEach((f, i) => {
@@ -2148,6 +2241,7 @@
     if (!trusted.has(b)) return;
     const action = b.dataset.action;
     if (action === 'diff') send({ type: 'openDiff', toolUseId: b.dataset.id });
+    else if (action === 'copy') copyFrom(b);
     else if (action === 'problem' && PROBLEM_ACTIONS[b.dataset.problem]) send({ type: 'problemAction', action: b.dataset.problem });
     else if (action === 'turnFiles') toggleTurnFiles(b);
     else if (action === 'turnDiff') openTurnDiff(b);

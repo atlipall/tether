@@ -50,6 +50,7 @@ import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.diagnostic.ControlFlowException
 import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.ui.TextTransferable
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
@@ -57,6 +58,9 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
+import com.intellij.openapi.ide.CopyPasteManager
+import java.awt.datatransfer.StringSelection
+import java.awt.datatransfer.Transferable
 import java.io.File
 import java.nio.file.Path
 import kotlinx.serialization.json.JsonArray
@@ -96,6 +100,9 @@ class ChatBridge(
 
     /** Brings results back to the EDT. Tests make it synchronous. */
     internal var onEdt: (() -> Unit) -> Unit = { task -> ApplicationManager.getApplication().invokeLater({ task() }, project.disposed) }
+
+    /** Puts what a Copy button copies on the system clipboard. Tests replace it. */
+    internal var copyToClipboard: (Transferable) -> Unit = { CopyPasteManager.getInstance().setContents(it) }
 
     /** Opens a file in the editor, as a file link does. Tests replace it. */
     internal var openInEditor: (VirtualFile) -> Unit = { OpenFileDescriptor(project, it).navigate(true) }
@@ -219,6 +226,7 @@ class ChatBridge(
                 if (index in diffs.indices) showTurnDiffs(diffs, index) else session.notice(TURN_TOO_OLD, isError = false)
             }
             "openTurnChanges" -> turnDiffs(msg)?.let(showTurnChanges)
+            "copy" -> post(copiedMessage(msg.long("reqId") ?: 0, copy(msg)))
             "openUrl" -> msg.str("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let(BrowserUtil::browse)
             "findFiles" -> findFiles(msg.long("reqId") ?: 0, msg.str("query").orEmpty().take(MAX_FILE_QUERY))
             "resolvePaths" -> resolvePaths(msg.long("reqId") ?: 0, msg.arr("candidates").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.distinct().take(MAX_PATH_CANDIDATES))
@@ -644,6 +652,30 @@ class ChatBridge(
         }
     }.toString()
 
+    /**
+     * Puts the `text` of a page's `copy` message on the clipboard, with its `html` form when that fits too; returns
+     * whether it did, which it doesn't for text longer than [MAX_COPY_CHARS] or a clipboard that fails, so every
+     * request gets an answer.
+     */
+    private fun copy(msg: JsonObject): Boolean {
+        val text = msg.str("text")?.takeIf { it.length <= MAX_COPY_CHARS } ?: return false
+        return try {
+            val html = msg.str("html")?.takeIf { it.length <= MAX_COPY_CHARS }
+            copyToClipboard(if (html != null) TextTransferable(html, text) else StringSelection(text))
+            true
+        } catch (e: Exception) {
+            if (e is ControlFlowException) throw e
+            false
+        }
+    }
+
+    /** Tells the page whether the copy it asked for as [reqId] reached the clipboard. */
+    private fun copiedMessage(reqId: Long, ok: Boolean) = buildJsonObject {
+        put("type", "copied")
+        put("reqId", reqId)
+        put("ok", ok)
+    }.toString()
+
     /** The diffs of the turn [msg] names, or null after saying the turn is too old to have them. */
     private fun turnDiffs(msg: JsonObject): List<FileDiff>? =
         msg.str("id")?.let(session::turnDiffs).orEmpty().ifEmpty { session.notice(TURN_TOO_OLD, isError = false); null }
@@ -653,6 +685,9 @@ class ChatBridge(
 
         /** Longest unsent text kept; longer text keeps nothing, so what comes back is never a fragment or an older version. */
         const val MAX_UNSENT_CHARS = 100_000
+
+        /** Longest text, or HTML, a Copy button may put on the clipboard; a longer copy is refused, a longer HTML form is left off. */
+        const val MAX_COPY_CHARS = 2_000_000
 
         /** Most files offered for one `@` query. */
         const val MAX_FOUND_FILES = 30

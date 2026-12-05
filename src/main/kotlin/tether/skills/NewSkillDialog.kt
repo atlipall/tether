@@ -13,7 +13,6 @@ import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.dsl.builder.rows
 import com.intellij.util.ui.UIUtil
 import java.nio.file.Path
-import javax.swing.ButtonGroup
 import javax.swing.JComponent
 import javax.swing.JLabel
 import javax.swing.event.DocumentEvent
@@ -37,7 +36,6 @@ class NewSkillDialog(project: Project, private val dirFor: (SkillScope) -> Path?
     init {
         title = "New Skill"
         setOKButtonText("Create")
-        ButtonGroup().apply { add(projectButton); add(personalButton) }
         nameField.document.addDocumentListener(onChange(::showPath))
         projectButton.addActionListener { showPath() }
         personalButton.addActionListener { showPath() }
@@ -55,9 +53,11 @@ class NewSkillDialog(project: Project, private val dirFor: (SkillScope) -> Path?
             scrollCell(descriptionArea).rows(4).align(AlignX.FILL)
                 .comment("Claude reads this to decide when to use the skill, so say what it does and when.")
         }
-        row("Save in:") { cell(projectButton).comment("Shared with everyone working on this project, in .claude/skills.") }
-        row("") { cell(personalButton).comment("Yours, in every project, in ~/.claude/skills.") }
-        row("") { cell(pathLabel).applyToComponent { foreground = UIUtil.getContextHelpForeground() } }
+        buttonsGroup("Save in:") {
+            row { cell(projectButton).comment("Shared with everyone working on this project, in .claude/skills.") }
+            row { cell(personalButton).comment("Yours, in every project, in ~/.claude/skills.") }
+        }
+        row { cell(pathLabel).applyToComponent { foreground = UIUtil.getContextHelpForeground() } }
     }
 
     override fun getPreferredFocusedComponent(): JComponent = nameField

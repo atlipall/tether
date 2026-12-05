@@ -28,6 +28,7 @@
                     canCloseContents="true" factoryClass="tether.ui.ChatToolWindowFactory"/>
         <notificationGroup id="Tether" displayType="STICKY_BALLOON"/>
         <errorHandler implementation="tether.report.TetherErrorReporter"/>
+        <editorNotificationProvider implementation="tether.skills.SkillBanner"/>
         <intentionAction>
             <language/>
             <className>tether.ide.FixWithTether</className>

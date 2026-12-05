@@ -54,6 +54,12 @@
       <div id="mode-menu" class="picker-menu" role="menu" aria-label="Permission mode" hidden></div>
     </div>
     <button id="attach" class="composer-tool" title="Attach files" aria-label="Attach files"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" d="M8 3v10M3 8h10"/></svg></button>
+    <button id="skills" class="composer-tool" title="Skills" aria-label="Skills" aria-haspopup="dialog" aria-expanded="false" aria-controls="skills-popover" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M8 1.8 9.4 6.6 14.2 8 9.4 9.4 8 14.2 6.6 9.4 1.8 8 6.6 6.6z"/></svg></button>
+    <div id="skills-popover" class="skills-popover" role="dialog" aria-label="Skills" hidden>
+      <div class="skills-head"><input class="skills-filter" type="search" placeholder="Filter skills" aria-label="Filter skills" autocomplete="off" spellcheck="false"></div>
+      <div class="skills-list"></div>
+      <div class="skills-foot"><button class="skills-new link" type="button">New Skill…</button><span class="skills-keys"></span></div>
+    </div>
     <span id="input-hint"><span id="hint-commands" hidden>/ for commands · </span>@ for files · <span id="hint-newline">Shift+Enter for a new line</span></span>
     <div id="composer-choices">
       <div id="agent-picker" class="picker">
@@ -70,6 +76,7 @@
 <script>/*INLINE:purify*/</script>
 <script>/*INLINE:text-keys.js*/</script>
 <script>/*INLINE:completion.js*/</script>
+<script>/*INLINE:skills.js*/</script>
 <script>/*INLINE:chat.js*/</script>
 </body>
 </html>

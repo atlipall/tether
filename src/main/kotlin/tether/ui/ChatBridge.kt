@@ -44,6 +44,10 @@ import tether.session.RemoteControl
 import tether.session.SessionState
 import tether.session.SessionView
 import tether.session.toJson
+import tether.skills.Skill
+import tether.skills.SkillAction
+import tether.skills.SkillActions
+import tether.skills.SkillCatalog
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
@@ -126,6 +130,15 @@ class ChatBridge(
         val descriptor = FileChooserDescriptorFactory.createAllButJarContentsDescriptor().withTitle("Attach Files")
         FileChooser.chooseFiles(descriptor, project, null) { files -> done(files) }
     }
+
+    /** The skills the chat's checkout sees (see [SkillCatalog.list]); read off the EDT. Tests replace it. */
+    internal var readSkills: (Path) -> List<Skill> = { SkillCatalog.forUser().list(it) }
+
+    /** What the Skills popover's buttons do. Tests replace it. */
+    internal var skillActions = SkillActions(project)
+
+    /** The skills last sent to the page, by id: a page's request names one of these, never a path of its own. EDT only. */
+    private var listedSkills: Map<String, Skill> = emptyMap()
 
     private val uploads = Uploads()
     /** Ids whose bytes are being prepared off the EDT; a `detach` (or a page reload) removes one so its result is dropped. EDT only. */
@@ -231,6 +244,10 @@ class ChatBridge(
             "findFiles" -> findFiles(msg.long("reqId") ?: 0, msg.str("query").orEmpty().take(MAX_FILE_QUERY))
             "resolvePaths" -> resolvePaths(msg.long("reqId") ?: 0, msg.arr("candidates").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.distinct().take(MAX_PATH_CANDIDATES))
             "openImage" -> openImage(msg)
+            "listSkills" -> listSkills(msg.long("reqId") ?: 0)
+            "openSkill" -> listedSkill(msg)?.let { localFile(it.file)?.let(openInEditor) }
+            "skillAction" -> listedSkill(msg)?.let { skillAction(it, SkillAction.of(msg.str("action"))) }
+            "newSkill" -> skillActions.create(Path.of(chat.cwd))
             "resolveImages" -> resolveImages(msg.long("reqId") ?: 0, strings(msg["paths"]).distinct().take(MAX_IMAGE_PATHS))
         }
     }
@@ -600,6 +617,40 @@ class ChatBridge(
     }.toString()
 
     /**
+     * Answers the page with the skills the chat's checkout sees, read [pathsOffEdt], and keeps them so the page's
+     * requests can name one. The page is always answered, with no skills when reading them fails.
+     */
+    private fun listSkills(reqId: Long) {
+        val checkout = Path.of(chat.cwd)
+        pathsOffEdt {
+            val skills = try {
+                readSkills(checkout)
+            } catch (e: Exception) {
+                if (e is ControlFlowException) throw e
+                emptyList()
+            }
+            onEdt {
+                listedSkills = skills.associateBy { it.file.toString() }
+                post(skillsMessage(reqId, skills, SkillActions.revealLabel))
+            }
+        }
+    }
+
+    /** The listed skill the page's message names by its `id`; null for one it never got. */
+    private fun listedSkill(msg: JsonObject): Skill? = msg.str("id")?.let(listedSkills::get)
+
+    /** Runs the Skills popover's [action] on [skill]; an action the page shouldn't have sent does nothing. */
+    private fun skillAction(skill: Skill, action: SkillAction?) {
+        when (action) {
+            SkillAction.REVEAL -> skillActions.reveal(skill)
+            SkillAction.COPY_PATH -> copyToClipboard(StringSelection(skill.file.toString()))
+            SkillAction.COPY_TO_OTHER -> skillActions.copyToOther(skill, Path.of(chat.cwd))
+            SkillAction.DELETE -> skillActions.delete(skill)
+            null -> Unit
+        }
+    }
+
+    /**
      * Answers the page with the [candidates] that are files, resolved [pathsOffEdt] because a lookup that misses refreshes
      * the file system. The page is always answered, with what was found, even when the lookup fails.
      */
@@ -697,6 +748,31 @@ class ChatBridge(
 
         /** Longest command description or hint sent to the page; the list shows one line of each. */
         const val MAX_COMMAND_TEXT = 200
+
+        /** Characters of a skill's description the Skills popover gets; the row shows one line of it. */
+        const val MAX_SKILL_DESCRIPTION = 300
+
+        /**
+         * `{type:"skills", reqId, revealLabel, items:[{id, name, description, scope, shadowed, editable, other}]}`: each
+         * skill's `id` is what the page names it by, `editable` whether it may be deleted, `other` the scope Copy to…
+         * copies it to (absent for a plugin's), and each description is one line, capped.
+         */
+        fun skillsMessage(reqId: Long, skills: List<Skill>, revealLabel: String): String = buildJsonObject {
+            put("type", "skills")
+            put("reqId", reqId)
+            put("revealLabel", revealLabel)
+            putJsonArray("items") {
+                for (skill in skills) addJsonObject {
+                    put("id", skill.file.toString())
+                    put("name", skill.name)
+                    put("description", skill.description.lines().joinToString(" ").take(MAX_SKILL_DESCRIPTION))
+                    put("scope", skill.scope.id)
+                    put("shadowed", skill.shadowed)
+                    put("editable", skill.scope.editable)
+                    skill.scope.other?.let { put("other", it.label) }
+                }
+            }
+        }.toString()
 
         /** `{type:"commands", items:[{name, description, hint}]}`, each description on one line and capped. */
         fun commandsMessage(commands: List<SlashCommand>): String = buildJsonObject {

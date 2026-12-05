@@ -470,6 +470,64 @@ class ChatBridgeTest : BasePlatformTestCase() {
         return posted.last { it.str("type") == "files" }
     }
 
+    fun testListSkillsAnswersWithTheChatsCheckoutsSkills() {
+        val file = java.nio.file.Path.of(root, ".claude/skills/notes/SKILL.md")
+        var askedFor: java.nio.file.Path? = null
+        bridge.readSkills = { checkout ->
+            askedFor = checkout
+            listOf(
+                tether.skills.Skill("notes", "Write\nnotes", tether.skills.SkillScope.PROJECT, file, shadowed = true),
+                tether.skills.Skill("p:x", "", tether.skills.SkillScope.PLUGIN, java.nio.file.Path.of("/plug/skills/x/SKILL.md")),
+            )
+        }
+        bridge.handle("""{"type":"listSkills","reqId":4}""")
+        assertEquals(java.nio.file.Path.of(root), askedFor)
+        val msg = posted.single()
+        assertEquals("skills", msg.str("type"))
+        assertEquals(4L, msg.long("reqId"))
+        val (notes, plugin) = msg.arr("items")!!.map { it.jsonObject }
+        assertEquals(file.toString(), notes.str("id"))
+        assertEquals("Write notes", notes.str("description"))
+        assertEquals("project", notes.str("scope"))
+        assertEquals(true, notes.bool("shadowed"))
+        assertEquals("Personal", notes.str("other"))
+        assertEquals(true, notes.bool("editable"))
+        assertEquals("plugin", plugin.str("scope"))
+        assertEquals(false, plugin.bool("editable"))
+        assertNull(plugin["other"])
+    }
+
+    fun testListSkillsStillAnswersWhenReadingThemFails() {
+        bridge.readSkills = { throw java.io.UncheckedIOException(IOException("disk gone")) }
+        bridge.handle("""{"type":"listSkills","reqId":5}""")
+        assertEquals(0, posted.single().arr("items")!!.size)
+    }
+
+    fun testCopyPathPutsTheListedSkillsFileOnTheClipboard() {
+        val file = java.nio.file.Path.of(root, ".claude/skills/a/SKILL.md")
+        val copied = mutableListOf<Transferable>()
+        bridge.copyToClipboard = { copied += it }
+        bridge.readSkills = { listOf(tether.skills.Skill("a", "", tether.skills.SkillScope.PROJECT, file)) }
+        bridge.handle("""{"type":"listSkills","reqId":1}""")
+        bridge.handle("""{"type":"skillAction","id":${Fx.q(file.toString())},"action":"nope"}""")
+        assertTrue(copied.isEmpty())
+        bridge.handle("""{"type":"skillAction","id":${Fx.q(file.toString())},"action":"copyPath"}""")
+        assertEquals(file.toString(), copied.single().getTransferData(DataFlavor.stringFlavor))
+    }
+
+    fun testOpenSkillOpensOnlyASkillTheListGave() {
+        val dir = createTempDirectory("skills").toFile().canonicalFile
+        VfsRootAccess.allowRootAccess(testRootDisposable, dir.path)
+        val listed = File(dir, "a/SKILL.md").apply { parentFile.mkdirs(); writeText("---\nname: a\n---\n") }
+        val other = File(dir, "secret.md").apply { writeText("x") }
+        bridge.readSkills = { listOf(tether.skills.Skill("a", "", tether.skills.SkillScope.PROJECT, listed.toPath())) }
+        bridge.handle("""{"type":"listSkills","reqId":1}""")
+        bridge.handle("""{"type":"openSkill","id":${Fx.q(other.path)}}""")
+        assertTrue(opened.isEmpty())
+        bridge.handle("""{"type":"openSkill","id":${Fx.q(listed.path)}}""")
+        assertEquals(listOf(listed.path), opened.map { it.path })
+    }
+
     fun testResolvePathsReturnsOnlyExistingFiles() {
         val file = myFixture.addFileToProject("src/x.txt", "a").virtualFile
         bridge.handle("""{"type":"resolvePaths","reqId":7,"candidates":["src/x.txt:1","nope.txt"]}""")

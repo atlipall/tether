@@ -51,6 +51,7 @@
   const tasksEl = document.getElementById('tasks');
   const attachEl = document.getElementById('attachments');
   const attachBtn = document.getElementById('attach');
+  const skillsBtn = document.getElementById('skills');
   /** The tiles in the attachment tray, by attachment id: { el, ready }. */
   const pending = new Map();
   let attachSeq = 0;
@@ -210,6 +211,7 @@
         case 'copied': answer(msg.reqId, msg.ok); break;
         case 'images': answer(msg.reqId, msg.images || {}); break;
         case 'files': answer(msg.reqId, Array.isArray(msg.items) ? msg.items : []); break;
+        case 'skills': answer(msg.reqId, msg); break;
         case 'insert': insertText(msg.text); break;
         case 'unsentText': restoreUnsentText(msg.text); break;
         case 'theme': applyTheme(msg); break;
@@ -1309,6 +1311,7 @@
       showRemote();
     }
     input.disabled = sendBtn.disabled = attachBtn.disabled = msg.state === 'DEAD';
+    showSkillsButton();
     if (typeof msg.mode === 'string') {
       mode = msg.mode;
       showSelection(modePicker, mode);
@@ -1428,6 +1431,7 @@
     setChoices(agentPicker, agents, agent);
     agentPicker.button.title = msg.locked ? 'This chat runs ' + agentName + '. Start a new chat for another agent.' : 'Agent for this chat';
     if (changed) { mode = ''; setModes([]); clearModel(); setCommands([]); remoteState = 'off'; remoteBtn.hidden = true; }
+    showSkillsButton();
     placeholder = 'Message ' + agentName;
     labelShortcuts();
     setSuggestion(changed ? '' : suggestion);
@@ -2169,6 +2173,25 @@
   modelBtn.addEventListener('click', openModelDialog);
   modelDialog.addEventListener('click', closeOnBackdropClick);
   attachBtn.addEventListener('click', () => send({ type: 'pickFiles' }));
+  const skills = window.Skills.install(skillsBtn, document.getElementById('skills-popover'), {
+    h,
+    send,
+    mac,
+    focusItem: focusMenuItem,
+    request: (msg, onReply) => send({ ...msg, reqId: expectReply(onReply) }),
+    /** Puts `/name ` first in the box, in place of a command already there, and the caret after it. */
+    use: (name) => {
+      setInput('/' + name + ' ' + input.value.replace(/^\/[A-Za-z][\w:.-]*(?:[ \t]+|$)/, ''), name.length + 2);
+      input.focus({ preventScroll: true });
+    },
+  });
+
+  /** Skills are Claude's: the button shows only in a Claude chat, and only while the box takes messages. */
+  function showSkillsButton() {
+    skillsBtn.hidden = agent !== 'claude';
+    skillsBtn.disabled = input.disabled;
+    if (skillsBtn.hidden || skillsBtn.disabled) skills.close(false);
+  }
 
   /**
    * The image files on a clipboard (Cmd+V of a screenshot): pasted anywhere on the page, they become attachments,

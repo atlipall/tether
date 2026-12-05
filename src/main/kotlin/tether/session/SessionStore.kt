@@ -294,9 +294,10 @@ class SessionStore(private val claudeHome: File) {
         private const val TEXT_TYPE = "\"type\":\"text\""
         private const val IMAGE_TYPE = "\"type\":\"image\""
 
-        fun default(): SessionStore {
-            val home = System.getenv("CLAUDE_CONFIG_DIR")?.let(::File) ?: File(System.getProperty("user.home"), ".claude")
-            return SessionStore(home)
-        }
+        fun default(): SessionStore = SessionStore(claudeConfigDir())
+
+        /** Claude Code's own folder, which holds sessions, settings, skills and plugins: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
+        fun claudeConfigDir(): File =
+            System.getenv("CLAUDE_CONFIG_DIR")?.let(::File) ?: File(System.getProperty("user.home"), ".claude")
     }
 }

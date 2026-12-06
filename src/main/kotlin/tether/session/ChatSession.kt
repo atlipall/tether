@@ -1142,7 +1142,7 @@ class ChatSession(
     /** What failed turn [result] ran into, when the turn's held-back API error is one Tether recognises. */
     private fun problemOf(result: CliEvent.Result): TurnProblem? {
         val error = pendingError?.takeIf { result.isError } ?: return null
-        val kind = ProblemKind.of(error.code) ?: return null
+        val kind = ProblemKind.of(error.code, error.detail) ?: return null
         return TurnProblem(kind, error.text.ifEmpty { result.text.orEmpty() })
     }
 

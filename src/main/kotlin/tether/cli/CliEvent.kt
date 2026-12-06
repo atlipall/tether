@@ -48,9 +48,15 @@ sealed interface CliEvent {
     /**
      * A main-conversation assistant message the CLI marked with an error [code] (`authentication_failed`,
      * `rate_limit`, `overloaded` and so on): usually the synthetic message it writes when an API call fails, whose
-     * [text] is the error.
+     * [text] is the error. [detail] is the CLI's finer `api_error` name where it gives one, such as
+     * `usage_limit_reached` for a spent session or weekly limit, which it also codes `rate_limit`.
      */
-    data class ApiError(val messageId: String, val code: String, val text: String) : CliEvent
+    data class ApiError(
+        val messageId: String,
+        val code: String,
+        val text: String,
+        val detail: String? = null,
+    ) : CliEvent
     /** A main-conversation assistant message was recorded under [uuid]; a rewind can resume the session at it. */
     data class AssistantMessage(val uuid: String) : CliEvent
     data class ToolUse(val toolUseId: String, val name: String, val input: JsonObject, val parentId: String? = null) : CliEvent
@@ -193,15 +199,16 @@ object CliParser {
             }
         }
         val error = obj.str("error")?.takeIf { parent == null && it.isNotEmpty() }
-        val events = if (error == null) blocks else withApiError(messageId, error, blocks)
+        val detail = obj.str("api_error")?.takeIf { it.isNotEmpty() }
+        val events = if (error == null) blocks else withApiError(messageId, error, detail, blocks)
         val uuid = obj.str("uuid")?.takeIf { parent == null && it.isNotEmpty() } ?: return events
         return listOf(CliEvent.AssistantMessage(uuid)) + events
     }
 
     /** [blocks] with their text gathered into one [CliEvent.ApiError] in place of the first text block; tool calls stay. */
-    private fun withApiError(messageId: String, code: String, blocks: List<CliEvent>): List<CliEvent> {
+    private fun withApiError(messageId: String, code: String, detail: String?, blocks: List<CliEvent>): List<CliEvent> {
         val texts = blocks.filterIsInstance<CliEvent.AssistantText>()
-        val error = CliEvent.ApiError(messageId, code, texts.joinToString("\n\n") { it.text })
+        val error = CliEvent.ApiError(messageId, code, texts.joinToString("\n\n") { it.text }, detail)
         val at = blocks.indexOfFirst { it is CliEvent.AssistantText }.takeIf { it >= 0 } ?: blocks.size
         return blocks.take(at) + error + blocks.drop(at).filterNot { it is CliEvent.AssistantText }
     }

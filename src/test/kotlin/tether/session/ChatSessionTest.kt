@@ -549,6 +549,23 @@ class ChatSessionTest {
         assertTrue(listener.items.none { it is ChatItem.AssistantText && it.text == Fx.AUTH_FAILED })
     }
 
+    @Test fun spentUsageLimitIsAUsageLimitProblemThoughTheCliCodesItAsARateLimit() {
+        val s = session()
+        s.send("x")
+        conn.emit(
+            Fx.apiErrorText("rate_limit", Fx.WEEKLY_LIMIT, detail = "usage_limit_reached"),
+            Fx.apiErrorResult(Fx.WEEKLY_LIMIT),
+        )
+        assertEquals(TurnProblem(ProblemKind.USAGE_LIMIT, Fx.WEEKLY_LIMIT), listener.latest<ChatItem.TurnResult>().problem)
+    }
+
+    @Test fun rateLimitWithoutAFinerNameIsTooManyRequests() {
+        val s = session()
+        s.send("x")
+        conn.emit(Fx.apiErrorText("rate_limit", "Request rejected (429)"), Fx.apiErrorResult("Request rejected (429)"))
+        assertEquals(ProblemKind.RATE_LIMITED, listener.latest<ChatItem.TurnResult>().problem?.kind)
+    }
+
     @Test fun unrecognisedApiErrorStaysText() {
         val s = session()
         s.send("x")

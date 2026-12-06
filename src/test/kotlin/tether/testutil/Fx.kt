@@ -193,8 +193,10 @@ object Fx {
     const val AUTH_FAILED = "Failed to authenticate: OAuth session expired and could not be refreshed"
 
     /** The synthetic assistant line the CLI writes when an API call fails, e.g. [code] `authentication_failed`. */
-    fun apiErrorText(code: String, text: String = AUTH_FAILED, msg: String = "err-1", parent: String? = null) =
-        """{"type":"assistant","message":{"model":"<synthetic>","id":"$msg","type":"message","role":"assistant","content":[{"type":"text","text":${q(text)}}],"stop_reason":"stop_sequence"},"parent_tool_use_id":${parent?.let { "\"$it\"" } ?: "null"},"error":"$code","session_id":"sess-1","uuid":"u13"}"""
+    fun apiErrorText(code: String, text: String = AUTH_FAILED, msg: String = "err-1", parent: String? = null, detail: String? = null) =
+        """{"type":"assistant","message":{"model":"<synthetic>","id":"$msg","type":"message","role":"assistant","content":[{"type":"text","text":${q(text)}}],"stop_reason":"stop_sequence"},"parent_tool_use_id":${parent?.let { "\"$it\"" } ?: "null"},"error":"$code",${detail?.let { "\"is_api_error_message\":true,\"api_error\":\"$it\"," } ?: ""}"session_id":"sess-1","uuid":"u13"}"""
+
+    const val WEEKLY_LIMIT = "You've hit your weekly limit · resets 4am (Atlantic/Reykjavik)"
 
     fun apiErrorResult(text: String = AUTH_FAILED) =
         """{"type":"result","subtype":"success","is_error":true,"duration_ms":310,"num_turns":1,"result":${q(text)},"session_id":"sess-1","total_cost_usd":0,"uuid":"u12"}"""

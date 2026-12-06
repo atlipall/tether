@@ -96,6 +96,13 @@ class CliParserTest {
         )
     }
 
+    @Test fun apiErrorCarriesTheCliFinerErrorName() {
+        assertEquals(
+            listOf(CliEvent.ApiError("err-1", "rate_limit", Fx.WEEKLY_LIMIT, "usage_limit_reached")),
+            blocks(Fx.apiErrorText("rate_limit", Fx.WEEKLY_LIMIT, detail = "usage_limit_reached")),
+        )
+    }
+
     @Test fun subagentErrorStaysText() {
         assertEquals(
             listOf(CliEvent.AssistantText("err-1", Fx.AUTH_FAILED, "toolu_1")),

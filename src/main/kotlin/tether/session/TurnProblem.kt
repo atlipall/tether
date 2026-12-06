@@ -10,15 +10,18 @@ enum class ProblemAction(val id: String) {
 }
 
 /**
- * A failed turn that Tether recognises by the CLI's error code, explained in plain words with what the user can do
- * about it. [advice] null means the CLI's own message says it best (it names the account or the reset time), so the
- * card shows that message as its body instead of under Details.
+ * A failed turn that Tether recognises by the CLI's error code, or by its finer `api_error` name, explained in plain
+ * words with what the user can do about it. [details] are finer `api_error` names that pick this kind whatever the
+ * code, since the CLI codes some failures more coarsely than they deserve (a spent weekly limit comes as
+ * `rate_limit`). [advice] null means the CLI's own message says it best (it names the account or the reset time), so
+ * the card shows that message as its body instead of under Details.
  */
 enum class ProblemKind(
     val codes: Set<String>,
     val title: String,
     val advice: String?,
     val actions: List<ProblemAction>,
+    val details: Set<String> = emptySet(),
 ) {
     SIGNED_OUT(
         setOf("authentication_failed"),
@@ -32,7 +35,13 @@ enum class ProblemKind(
         null,
         listOf(ProblemAction.SIGN_IN),
     ),
-    USAGE_LIMIT(setOf("billing_error"), "You've reached your usage limit", null, listOf(ProblemAction.RETRY)),
+    USAGE_LIMIT(
+        setOf("billing_error"),
+        "You've reached your usage limit",
+        null,
+        listOf(ProblemAction.RETRY),
+        details = setOf("usage_limit_reached"),
+    ),
     RATE_LIMITED(
         setOf("rate_limit"),
         "Too many requests",
@@ -53,8 +62,12 @@ enum class ProblemKind(
     );
 
     companion object {
-        /** The kind the CLI's error [code] names, or null for one Tether shows as the CLI wrote it. */
-        fun of(code: String): ProblemKind? = entries.firstOrNull { code in it.codes }
+        /**
+         * The kind the CLI's error [detail] names, else the one its [code] names, or null for one Tether shows as the
+         * CLI wrote it.
+         */
+        fun of(code: String, detail: String? = null): ProblemKind? =
+            entries.firstOrNull { detail != null && detail in it.details } ?: entries.firstOrNull { code in it.codes }
     }
 }
 

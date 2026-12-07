@@ -30,6 +30,8 @@ window.Tickets = (function () {
     const { h, send } = ui;
     let state = { tracked: [], seen: [], current: null };
     let openFor = null;
+    /** Whether this chat has shown a chip, so a strip emptied by removals keeps All… for adding tickets back. */
+    let hadChips = false;
 
     const dot = (status) => h('span', { class: 'tdot ts-' + (status || 'none'), 'aria-hidden': 'true' });
     const label = (t) => t.displayId + ', ' + (t.statusLabel || 'No status') + (t.step ? ': ' + t.step : '');
@@ -64,11 +66,16 @@ window.Tickets = (function () {
     /** The tracked or seen ticket with [key], if the chat has it. */
     function find(key) { return state.tracked.find((t) => t.key === key) || state.seen.find((t) => t.key === key); }
 
-    /** Redraws the chips and All…, folds what doesn't fit, and keeps the strip's one tab stop and any focus on it. */
+    /**
+     * Redraws the chips and All…, folds what doesn't fit, and keeps the strip's one tab stop and any focus on it. With
+     * no chips the strip hides, unless chips were shown before and seen tickets are left: then All… alone stays, so a
+     * removed ticket can be added back.
+     */
     function renderStrip() {
       const focused = strip.contains(document.activeElement) ? document.activeElement.dataset.key : null;
       const shown = chipTickets();
-      strip.hidden = shown.length === 0;
+      if (shown.length) hadChips = true;
+      strip.hidden = shown.length === 0 && !(hadChips && state.seen.length);
       strip.replaceChildren(...shown.map((t) => {
         const chip = h('button', { class: 'tchip' + (t.status === 'done' ? ' done' : ''), 'data-key': t.key, title: label(t), 'aria-label': label(t),
           'aria-haspopup': 'dialog', 'aria-expanded': String(openFor === t.key), tabindex: '-1' }, dot(t.status), t.displayId);

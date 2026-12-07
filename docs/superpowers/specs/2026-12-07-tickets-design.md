@@ -71,7 +71,7 @@ Not covered for now. ACP tool updates carry a display title rather than an `mcp_
 
 ### Ticket strip
 
-- `<div id="tickets" role="toolbar" aria-label="Tickets">` directly above `#activity` in `index.html`. Visible while idle; hidden when the chat tracks nothing.
+- `<div id="tickets" role="toolbar" aria-label="Tickets">` directly above `#activity` in `index.html`. Visible while idle; hidden when the chat tracks nothing, except that once the strip has shown chips, All… stays on its own while seen tickets are left, so a removed last ticket can be added back.
 - Each chip is a `<button>`: monospace display id plus a status dot. The current ticket has an accent border and `aria-current="true"`. The accessible name and tooltip carry the status ("CU-412, Working: writing tests"), so colour is never the only signal.
 - The Working dot does not pulse; the activity strip below already animates while Claude works.
 - Chips are in tracked order, with Done chips moved to the end and dimmed. There's no timer that drops Done tickets; removing stays the user's call.

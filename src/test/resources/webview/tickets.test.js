@@ -179,5 +179,20 @@ window.runTicketsTests = function () {
     assert(popover().hidden, 'the popover closes on reset');
   });
 
+  test('removing the last tracked ticket keeps All… to add it back', () => {
+    receive({ type: 'tickets', tracked: [t('CU-1')], seen: [] });
+    chips()[0].click();
+    popover().querySelector('[data-act="remove"]').click();
+    receive({ type: 'tickets', tracked: [], seen: [t('CU-1')] });
+    assert(!strip().hidden, 'the strip stays');
+    assert(chips().length === 0 && !more().hidden, 'only All… shows');
+    assert(document.activeElement === more(), 'focus moves to All…, not ' + document.activeElement.tagName);
+    more().click();
+    assert(popover().querySelector('[data-add="clickup:CU-1"]'), 'All… offers Add for the removed ticket');
+    key(popover(), 'Escape');
+    receive({ type: 'tickets', tracked: [], seen: [] });
+    assert(strip().hidden, 'with nothing left at all the strip hides');
+  });
+
   return results;
 };

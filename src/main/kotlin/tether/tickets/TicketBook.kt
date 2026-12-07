@@ -84,7 +84,7 @@ class TicketBook {
      * Sets [status] (and [step], [pr]) on each ticket [refs] names, tracking it in [session]'s chat. An unknown url
      * becomes a bare record; an unknown ref without one is listed in [Tracked.unknown]. A single ticket becomes the
      * chat's current one when [current] is true, or is null and the status is Working; `current = false` clears it.
-     * [current] is ignored for several tickets.
+     * [current] is ignored for several tickets. Setting Done on the chat's current ticket clears current.
      */
     fun track(session: String, refs: List<String>, status: TicketStatus, step: String?, pr: String?, current: Boolean?, now: Long): Tracked {
         val holding = chats.getOrPut(session, ::Holding)
@@ -109,16 +109,26 @@ class TicketBook {
                 false -> if (current == false && holding.current == key) holding.current = null
             }
         }
+        if (status == TicketStatus.DONE) finish(holding, done.map { it.key })
         return Tracked(done, unknown)
     }
 
-    /** The user set [key]'s status from the popover in [session]'s chat; a seen ticket becomes tracked. */
+    /** A finished ticket is no longer [holding]'s current one: clears it when it is among [keys]. */
+    private fun finish(holding: Holding, keys: Collection<TicketKey>) {
+        if (holding.current in keys) holding.current = null
+    }
+
+    /**
+     * The user set [key]'s status from the popover in [session]'s chat; a seen ticket becomes tracked, and Done on the
+     * chat's current ticket clears current.
+     */
     fun setStatus(session: String, key: TicketKey, status: TicketStatus, now: Long): Boolean {
         val ticket = tickets[key] ?: return false
         val holding = chats[session] ?: return false
         if (key !in holding.tracked && key !in holding.seen) return false
         tickets[key] = ticket.copy(status = status, changedAt = now, changedBy = Ticket.USER)
         if (holding.seen.remove(key)) holding.tracked += key
+        if (status == TicketStatus.DONE) finish(holding, listOf(key))
         return true
     }
 

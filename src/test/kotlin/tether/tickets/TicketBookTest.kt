@@ -189,4 +189,28 @@ class TicketBookTest {
         book.spotted("a", result(issue("a/b", "800")))
         assertEquals(listOf(TicketKey("github", "800")), book.view("a").tracked.map { it.key })
     }
+
+    @Test fun aCurrentTicketSetToDoneIsNoLongerCurrent() {
+        book.spotted("a", result(spotted("t1"), spotted("t2")))
+        book.track("a", listOf("T1"), TicketStatus.WORKING, null, null, null, 1)
+        book.track("a", listOf("T1"), TicketStatus.DONE, null, null, null, 2)
+        assertNull(book.view("a").current)
+        book.track("a", listOf("T2"), TicketStatus.WORKING, null, null, null, 3)
+        book.track("a", listOf("T1", "T2"), TicketStatus.DONE, null, null, null, 4)
+        assertNull(book.view("a").current)
+    }
+
+    @Test fun theUserSettingTheCurrentTicketToDoneClearsCurrent() {
+        book.spotted("a", result(spotted("t1")))
+        book.track("a", listOf("T1"), TicketStatus.WORKING, null, null, null, 1)
+        book.setStatus("a", key("t1"), TicketStatus.DONE, 2)
+        assertNull(book.view("a").current)
+    }
+
+    @Test fun doneLeavesAnotherCurrentTicketAlone() {
+        book.spotted("a", result(spotted("t1"), spotted("t2")))
+        book.track("a", listOf("T1"), TicketStatus.WORKING, null, null, null, 1)
+        book.track("a", listOf("T2"), TicketStatus.DONE, null, null, null, 2)
+        assertEquals(key("t1"), book.view("a").current)
+    }
 }

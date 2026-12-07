@@ -15,8 +15,8 @@ object TicketEvents {
     /** The first line of the hidden note about changes made outside a chat. */
     const val NOTE_HEADER = "[IDE] Tickets changed outside this chat since your last message:"
 
-    private val REPLY = Regex("""^\[Tether] Tracked (.+?) as (.+?)(?: \(PR (\S+)\))?(?: \(subtickets of (\S+)\))?\.$""")
-    private val NOTE_LINE = Regex("""^- (\S+): (.+?)(?:, set by the user| in chat '(.*)')(?: \(PR (\S+)\))?$""")
+    private val REPLY = Regex("""^\[Tether] Tracked (.+?) as (.+?)(?: \(PR (.+?)\))?(?: \(subtickets of (\S+)\))?\.$""")
+    private val NOTE_LINE = Regex("""^- (\S+): (.+?)(?:, set by the user| in chat '(.*)')(?: \(PR (.+?)\))?$""")
 
     /** `track_ticket`'s reply: what it tracked, where else those tickets are, and what it couldn't find. */
     fun reply(tracked: List<Ticket>, status: TicketStatus, parentDisplay: String?, alsoIn: List<String>, unknown: List<String>): String = buildList {

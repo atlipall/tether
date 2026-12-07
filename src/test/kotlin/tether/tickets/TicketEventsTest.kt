@@ -36,4 +36,12 @@ class TicketEventsTest {
             TicketEvents.fromNote("n-", note),
         )
     }
+
+    @Test fun aPrWithSpacesStillRoundTrips() {
+        val reply = TicketEvents.reply(listOf(t("CU-412", "#57 and #58")), TicketStatus.IN_REVIEW, null, emptyList(), emptyList())
+        assertEquals(TicketEvent("e", listOf("CU-412"), "In review", "#57 and #58", null, Source.OWN), TicketEvents.fromReply("e", reply))
+        val note = TicketEvents.NOTE_HEADER + "\n" +
+            TicketEvents.noteLine(t("CU-412", "PR (draft) #57").copy(status = TicketStatus.IN_REVIEW, changedBy = Ticket.USER), null)
+        assertEquals(listOf(TicketEvent("n-0", listOf("CU-412"), "In review", "PR (draft) #57", null, Source.USER)), TicketEvents.fromNote("n-", note))
+    }
 }

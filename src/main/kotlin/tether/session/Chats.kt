@@ -79,6 +79,7 @@ class Chats(private val project: Project) : Disposable {
     private val pullRequests = PullRequests()
     /** Cached like [tracker]. */
     private val tickets = TicketHub.getInstance(project)
+    /** What stops [TicketHub] following each open chat, by chat id; called when the chat closes. */
     private val ticketWatches = ConcurrentHashMap<Int, () -> Unit>()
 
     fun all(): List<Chat> = chats.toList()

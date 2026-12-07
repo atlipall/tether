@@ -197,6 +197,7 @@ class Chat(
 
     /** Called when the session's id changes from one to another, as after a forked resume. */
     @Volatile var onSessionMoved: ((from: String, to: String) -> Unit)? = null
+    /** The session id last reported, so a change to another one can be passed to [onSessionMoved]. */
     @Volatile private var knownSessionId: String? = null
 
     /** Shows [item] in the log and keeps it for a page reload. Any thread. */

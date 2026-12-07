@@ -125,8 +125,9 @@ class SessionStore(private val claudeHome: File) {
 
     /**
      * False for lines [read] has no use for, without parsing them: only user, assistant, title and local command lines
-     * matter, and a user line of tool results alone shows nothing. JSON escapes quotes inside strings, so these patterns only match the
-     * line's own structure; a line that matches by chance is merely parsed.
+     * matter, and a user line of tool results alone shows nothing unless one of them is a `track_ticket` reply, which
+     * becomes a ticket row. JSON escapes quotes inside strings, so these patterns only match the line's own structure;
+     * a line that matches by chance is merely parsed.
      */
     private fun mayShow(line: String): Boolean = when {
         line.contains(TITLE_TYPE) || line.contains(ASSISTANT_TYPE) || line.contains(LOCAL_COMMAND_SUBTYPE) -> true

@@ -22,8 +22,11 @@ class TrackTicketTool(
     private val session: () -> String?,
     private val chatName: (String) -> String?,
 ) : McpTool {
+    /** The tool's name as Claude calls it on Tether's MCP server. */
     override val name = NAME
+    /** True: it changes only Tether's own ticket state, never the project or the tracker, so it runs without asking. */
     override val readOnly = true
+    /** What Claude is told the tool does and when to call it. */
     override val description = """
         Shows tracker tickets (ClickUp, Linear, Jira, GitHub Issues…) in this chat's ticket strip with a status, and tells you which other chats hold them.
         Call it when you start working on a ticket, open a PR for it, stop to ask the user something about it, get blocked, or finish it.
@@ -31,6 +34,7 @@ class TrackTicketTool(
         It never changes the tracker; update the tracker's own status with its tools as usual.
     """.trimIndent()
 
+    /** The arguments: `ticket` (one ref or an array), `status`, and optional `step`, `pr` and `current`. */
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {
@@ -52,6 +56,7 @@ class TrackTicketTool(
         putJsonArray("required") { add(JsonPrimitive("ticket")); add(JsonPrimitive("status")) }
     }
 
+    /** Tracks the tickets [args] names in the calling chat and replies with [TicketEvents.reply]; an error when it tracked none. */
     override fun call(args: JsonObject): ToolOutput {
         val session = session() ?: return ToolOutput("This chat has no session yet.", isError = true)
         val refs = refs(args).ifEmpty { return ToolOutput("Give ticket.", isError = true) }
@@ -67,6 +72,7 @@ class TrackTicketTool(
         return ToolOutput(text, isError = out.tickets.isEmpty())
     }
 
+    /** The ticket refs in [args]' `ticket`, a string or an array of them, trimmed and without blanks. */
     private fun refs(args: JsonObject): List<String> = when (val value = args["ticket"]) {
         is JsonPrimitive -> listOfNotNull(value.content.trim().ifEmpty { null })
         is JsonArray -> value.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }
@@ -74,6 +80,7 @@ class TrackTicketTool(
     }
 
     companion object {
+        /** The tool's name on Tether's MCP server. */
         const val NAME = "track_ticket"
         /** How the tool's calls appear in the CLI stream and transcripts. */
         const val FULL_NAME = "mcp__tether__$NAME"

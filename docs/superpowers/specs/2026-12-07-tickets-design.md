@@ -1,0 +1,136 @@
+# Tickets in a chat
+
+Date: 2026-12-07
+Status: Approved design, ready for an implementation plan.
+Mockup: [`2026-12-07-tickets-mockup.html`](2026-12-07-tickets-mockup.html) (light/dark toggle; the pulsing Working dot in it is dropped, see UI).
+
+## Goal
+
+When Claude works on a ticket it found through a tracker's MCP server, the ticket shows in the chat with its status. A chat that works on several tickets shows all of them. Nothing may be specific to one tracker: it must work with any tracker that has an MCP server (ClickUp, Linear, Jira, GitHub Issues…).
+
+When Claude is asked to work through a ticket's subtickets, the chat shows the subtickets, not the parent, however many there are.
+
+## Decisions
+
+1. **Built into Tether**, not a Claude Code plugin. Tether already reads every tool call and result from the CLI stream and serves its own in-process tools.
+2. **Tickets belong to a chat; their state is shared.** Each chat has its own list. When several chats hold the same ticket, a change in one shows in all of them at once.
+3. **Tether only reads the tracker.** It never writes to the tracker. Claude sets tracker statuses through the tracker's MCP, so status mapping stays with Claude.
+4. **Claude declares, Tether spots.** Claude calls `mcp__tether__track_ticket` to add tickets and set their status. Tether also spots ticket-shaped MCP tool results, which become *seen* tickets and keep titles and tracker statuses current.
+5. **Statuses:** Working, Needs you, In review, Blocked, Queued, Done. The tracker's own status is a separate grey tag.
+
+## Components (`tether/tickets/`)
+
+### `TicketStore`
+
+A project service, the single source of truth.
+
+- One record per ticket, keyed by tracker and tracker id (`clickup:86c1x2a`). A record holds: title, url, display id (`CU-412`), status, step (one line on what's happening), tracker status, PR, parent key, and the last change (when, and by whom: a session id or `user`).
+- Per chat, keyed by Claude session id: the tracked keys (in the order they were tracked), the seen keys and the current key.
+- Changes happen under one lock. Listeners (webviews, tab titles, `TicketNotes`) are notified on the EDT after the lock is released. The latest change wins, in arrival order.
+- Only status changes (from `track_ticket` or the popover) record a last change. Spotter updates of title and tracker status don't.
+- A record that no chat holds is deleted.
+- When a chat's session id changes (a resume that forks the session), its list moves to the new id.
+
+### `TicketSpotter`
+
+Reads the results of tools named `mcp__*`, excluding `mcp__tether__*`.
+
+- Parses the result's text content as JSON. Anything that doesn't parse (plain text, markdown, truncated output, a preview of a saved file) is skipped silently and logged at debug level. The spotter never throws and never extracts JSON from prose.
+- **A ticket** is a JSON object with an id-like field (`id`, `key`, `number`, `custom_id`), a title-like field (`name`, `title`, `summary`) and a url. Status is optional: a string or `{status: "…"}`. A result may be one ticket, an array of them, or an object wrapping such an array (`tasks`, `issues`, `items`, `nodes`).
+- **Tracker** comes from the MCP server name in the tool name (`mcp__claude_ai_ClickUp__…` → `clickup`). **Display id** prefers `custom_id`, then `key`, then `#number`, then the id.
+- **Subtickets.** A ticket's child array (`subtasks`, `children`, `sub_issues`, `subIssues`) yields child tickets with their parent key set. Children need an id and a title; a url is optional, since some trackers omit it in nested entries. A list result whose tickets all name the same parent (`parent`, `parent_id`, `parent.id`) is also treated as a parent's subtickets.
+- **Search limit.** A plain list result with more than `MAX_SEEN_FROM_LIST = 10` tickets updates tracked tickets only and adds no seen ones. Subtickets are exempt: all of a parent's children become seen, whatever their count.
+- A tracked ticket gets its title and tracker status updated. An untracked one becomes seen in that chat. A ticket whose url matches a bare record (see `track_ticket`) fills that record in instead of creating a second one.
+- Each chat keeps at most `MAX_SEEN = 30` seen tickets, dropping the oldest first, but never drops tickets from the result being processed.
+
+### `mcp__tether__track_ticket`
+
+An in-process tool alongside `diagnostics` and `fixes`. No permission prompt: it changes only Tether's own state.
+
+- **Input:** `ticket` (a url or the id as the tracker shows it, or an array of them), `status`, `step?`, `pr?`, `current?`. With an array, the status, step and PR apply to every ticket. `current` defaults to true when a single ticket is set to Working, and is ignored for an array.
+- **Lookup**, for each ticket: by key, then url, then display id (case-insensitive), first among this chat's seen tickets, then the whole store.
+  - Not found, with a url: creates a bare record. Tracker from the host (`app.clickup.com` → clickup, `linear.app` → linear, `*.atlassian.net` → jira, `github.com` → github, else the host); id from the url path. Later tool results fill it in.
+  - Not found, without a url: an error naming the ticket: "Tether doesn't know CU-999 yet. Pass the ticket's url, or fetch it with the tracker's tools first." With an array, the known tickets are still tracked and the reply lists the unknown ones.
+- **Reply** names other chats holding the ticket ("also in 'Review fixes', Working").
+- **Description** says when to call it: on starting a ticket, opening a PR, stopping with a question, getting blocked, or finishing; and, when asked to work through a ticket's subtickets, to track all the subtickets as Queued in one call and not track the parent. Tether's system-prompt note gets one line: "When you work on a ticket from a tracker, call track_ticket."
+- Claude gets no remove action; it reports Done.
+
+### `TicketNotes`
+
+Modelled on `ide/GitTracker.kt`.
+
+- Each chat remembers the last state it has seen of each of its tickets.
+- The chat's next message carries an `[IDE] Tickets:` hidden note listing changes made elsewhere: "CU-412: In review in chat 'Recipe polish' (PR #57)". Repeated changes to one ticket collapse to the latest.
+- A chat's own `track_ticket` changes are never reported back to it. Changes made in the popover (`user`) are reported to every chat holding the ticket, including the one it was made in, so Claude learns that the user marked it Blocked.
+
+### ACP agents
+
+Spotting works unchanged. If an agent can't call Tether's tools, its tickets stay seen; the user can add them and set their status in the popover.
+
+## UI
+
+### Ticket strip
+
+- `<div id="tickets" role="toolbar" aria-label="Tickets">` directly above `#activity` in `index.html`. Visible while idle; hidden when the chat tracks nothing.
+- Each chip is a `<button>`: monospace display id plus a status dot. The current ticket has an accent border and `aria-current="true"`. The accessible name and tooltip carry the status ("CU-412, Working: writing tests"), so colour is never the only signal.
+- The Working dot does not pulse; the activity strip below already animates while Claude works.
+- Chips are in tracked order, with Done chips moved to the end and dimmed. There's no timer that drops Done tickets; removing stays the user's call.
+- Overflow is measured by the page against the strip's width. Chips that don't fit fold into **All…**, Done chips first.
+- A parent whose subtickets this chat tracks is not shown in the strip; the popover and All… show it.
+
+### Popover
+
+Modelled on the skills popover: a non-modal `role="dialog"` anchored to its chip, closed by Esc, a click outside or opening another chip.
+
+- Content: title, status and tracker status, step, PR link, "Part of CU-400" for a subticket, "Also in: <chat> · <worktree> · <status>" (each chat name a link that switches to its tab), last change (when, which chat or "you").
+- A status menu to set the status, for Claude and ACP chats alike.
+- Actions: **Open in Tracker**, **Show Last Mention**, **Remove from Chat**. Remove has no confirmation: it only drops the ticket from this chat, and All… can add it back.
+- **All…** opens the same popover with the chat's tickets in two groups, Tracked and Seen; subtickets are grouped under their parent. Each seen row has an **Add** button.
+
+### Keyboard and focus
+
+- Roving tabindex: Tab enters the strip once; Left/Right, Home, End move between chips.
+- Enter or Space opens the popover and focuses its first control. Esc closes it and returns focus to the chip. Tab past the last control closes it.
+
+### Colour
+
+Status colours come from the IDE theme the page already receives (`theme` message), so light, dark and high-contrast themes all work. The tracker status uses the existing grey tag style.
+
+### Bridge messages (`ui/ChatBridge.kt`)
+
+- Kotlin → page: `tickets {tracked: [...], seen: [...]}`, a full snapshot of the chat's tickets on every change. Each entry includes `parent`, `alsoIn` and `lastChange`, so the page never asks for more.
+- Page → Kotlin: `ticketOpen {key}` (opens the url with `BrowserUtil`), `ticketAdd {key}`, `ticketRemove {key}`, `ticketStatus {key, status}`, `switchChat {chatId}`.
+- Show Last Mention is page-only: it scrolls to the last log row that mentions the display id.
+
+### Tab titles (`ui/ChatTabs.kt`)
+
+With a current ticket the tab reads "Recipe polish · CU-412". `ChatTabs` listens to `TicketStore` next to its title listener; the status icon is unchanged.
+
+### Event rows in the log
+
+Built from the transcript, so they survive a reload with no extra storage.
+
+- **This chat's changes:** `renderTool` special-cases `track_ticket` (as it does `TodoWrite`) and draws event rows ("Picked up CU-412", "CU-412 → In review · PR #57", "Queued 14 subtickets of CU-400") instead of compact tool rows.
+- **Other chats' and popover changes:** shown live as dashed rows as soon as they happen; clicking the chat name switches to its tab. On reload, `SessionStore.stripIdeNotes` turns the `[IDE] Tickets:` note into dashed rows instead of dropping it, so they appear just before the message that carried the note. A change that was never delivered (no message sent afterwards) is not rebuilt on reload; the strip still shows the current state.
+
+## Stored state
+
+`@State(name = "TetherTickets", storages = [Storage(StoragePathMacros.WORKSPACE_FILE)])`, like `OpenChats`:
+
+```
+State { version = 1
+        tickets: key → { title, url, displayId, status, step, trackerStatus, pr, parent, changedAt, changedBy }
+        chats:   sessionId → { tracked: [key], seen: [key], current: key? } }
+```
+
+An unknown version or state that doesn't parse loads as empty, with a warning in the log. Version 1 has nothing to migrate; the field exists for later changes.
+
+## Tests
+
+JUnit, next to the existing tests under `src/test/kotlin/tether/`.
+
+- **Spotter**, against fixture files of real result shapes: ClickUp (captured from its MCP server while planning), Linear, Jira and GitHub (from each server's documented output). Cases: single ticket, array, wrapped array, the 10-ticket limit, subtickets beyond the limit (both as a child array and as a same-parent list), children without urls, non-JSON and truncated input, `{status: {status}}`, server name to tracker, bare-record fill-in by url.
+- **Store:** two chats sharing a record and both notified; removing deletes an unheld record; the seen cap, keeping the current result; moving a chat to a new session id; save/load round-trip; bad state loading empty.
+- **`TicketNotes`:** own changes not reported; other chats' changes reported; popover changes reported to every chat; collapse to latest.
+- **`track_ticket`:** lookup order; bare record from a url; error without a url; array input with some unknown; `current` defaults; "also in" wording.
+- **Transcript reload:** `track_ticket` rows and `[IDE] Tickets:` notes come back as event rows.

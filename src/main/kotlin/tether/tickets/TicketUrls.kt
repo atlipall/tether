@@ -13,7 +13,7 @@ object TicketUrls {
         if (segments.isEmpty()) return null
         val (key, display) = when {
             host.endsWith("clickup.com") -> TicketKey("clickup", segments.last()).let { it to it.id }
-            host == "linear.app" -> segments.getOrNull(segments.indexOf("issue") + 1)?.let { TicketKey("linear", it) to it } ?: return null
+            host == "linear.app" -> segments.indexOf("issue").takeIf { it >= 0 }?.let { segments.getOrNull(it + 1) }?.let { TicketKey("linear", it) to it } ?: return null
             host.endsWith("atlassian.net") -> TicketKey("jira", segments.last()).let { it to it.id }
             host == "github.com" && segments.size >= 4 -> TicketKey("github", "${segments[0]}/${segments[1]}#${segments[3]}") to "#${segments[3]}"
             else -> TicketKey(host, segments.last()).let { it to it.id }

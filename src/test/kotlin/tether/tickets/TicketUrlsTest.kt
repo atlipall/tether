@@ -20,5 +20,6 @@ class TicketUrlsTest {
         assertNull(TicketUrls.bare("CU-412"))
         assertNull(TicketUrls.bare("ftp://x/y"))
         assertNull(TicketUrls.bare("https://app.clickup.com/"))
+        assertNull(TicketUrls.bare("https://linear.app/acme/project/foo"))
     }
 }

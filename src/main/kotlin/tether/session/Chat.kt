@@ -183,6 +183,8 @@ class Chat(
     private val retryLater: ((delayMillis: Long, task: Runnable) -> Unit)? = null,
     /** Called with [awakeNeed] whenever it may have changed, on the CLI reader thread or the EDT; never once disposed. */
     private val onAwakeNeedChanged: (AwakeNeed) -> Unit = {},
+    /** Called through [background] with each finished tool's name and whole result text. */
+    private val toolOutput: (Chat, String, String) -> Unit = { _, _, _ -> },
 ) {
     val label: String = spec.label
 
@@ -192,6 +194,16 @@ class Chat(
     private val lock = Any()
     private val items = LinkedHashMap<String, ChatItem>().apply { history.forEach { put(it.id, it) } }
     @Volatile private var view: SessionView? = null
+
+    /** Called when the session's id changes from one to another, as after a forked resume. */
+    @Volatile var onSessionMoved: ((from: String, to: String) -> Unit)? = null
+    @Volatile private var knownSessionId: String? = null
+
+    /** Shows [item] in the log and keeps it for a page reload. Any thread. */
+    fun addItem(item: ChatItem) {
+        synchronized(lock) { items[item.id] = item }
+        view?.item(item)
+    }
     private var pendingInsert: String? = null
 
     /** The name the user gave this chat (or its resumed session); null for the default name. */
@@ -392,7 +404,15 @@ class Chat(
             view?.item(item)
         }
 
+        override fun onToolOutput(name: String, content: String) {
+            background(Runnable { toolOutput(this@Chat, name, content) })
+        }
+
         override fun onState(state: SessionState, sessionId: String?, mode: PermissionMode?) {
+            if (sessionId != null && sessionId != knownSessionId) {
+                knownSessionId?.let { old -> onSessionMoved?.invoke(old, sessionId) }
+                knownSessionId = sessionId
+            }
             if (state != SessionState.IDLE) suggestion = null
             idleSince = if (state == SessionState.IDLE) idleSince ?: System.currentTimeMillis() else null
             val running = state == SessionState.RUNNING || state == SessionState.AWAITING_PERMISSION

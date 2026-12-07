@@ -55,6 +55,9 @@ interface ChatListener {
 
     fun onState(state: SessionState, sessionId: String?, mode: PermissionMode?)
 
+    /** A tool call finished without error; [content] is its whole result text (the item's preview is cut short). Under the session lock: must be quick. */
+    fun onToolOutput(name: String, content: String) {}
+
     /** The modes an ACP agent offers; empty when it offers none to choose from. */
     fun onModes(modes: List<Choice>) {}
 
@@ -1085,6 +1088,7 @@ class ChatSession(
             hasDiff = hasDiff,
             images = copies,
         ))
+        if (!event.isError) listener.onToolOutput(tool.name, event.content)
     }
 
     /**

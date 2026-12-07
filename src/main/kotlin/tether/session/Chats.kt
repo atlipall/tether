@@ -19,6 +19,7 @@ import tether.ide.TurnCheckpoints
 import tether.ide.tools.ChatIdeHost
 import tether.power.SleepGuard
 import tether.settings.TetherSettings
+import tether.tickets.TicketHub
 import com.intellij.openapi.Disposable
 import com.intellij.execution.configurations.PathEnvironmentVariableUtil
 import com.intellij.openapi.components.Service
@@ -32,6 +33,7 @@ import com.intellij.util.execution.ParametersListUtil
 import java.io.File
 import java.io.FileFilter
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -75,6 +77,9 @@ class Chats(private val project: Project) : Disposable {
     /** Cached like [tracker]. */
     private val git = GitTracker.getInstance(project)
     private val pullRequests = PullRequests()
+    /** Cached like [tracker]. */
+    private val tickets = TicketHub.getInstance(project)
+    private val ticketWatches = ConcurrentHashMap<Int, () -> Unit>()
 
     fun all(): List<Chat> = chats.toList()
 
@@ -141,7 +146,7 @@ class Chats(private val project: Project) : Disposable {
             history = history,
             resumeAnchor = resumed?.lastAssistantUuid,
             connector = connector,
-            editNote = { c -> listOfNotNull(checkpoints.consumeNote(c.id), tracker.consumeNote(c.id, c.cwd)).joinToString("\n\n").ifEmpty { null } },
+            editNote = { c -> listOfNotNull(checkpoints.consumeNote(c.id), tracker.consumeNote(c.id, c.cwd), tickets.note(c)).joinToString("\n\n").ifEmpty { null } },
             editorContext = { c -> if (TetherSettings.getInstance().state.attachEditorContext) context.contextFor(c.cwd) else null },
             resolveContext = { c, done ->
                 if (TetherSettings.getInstance().state.attachEditorContext) context.resolve(c.cwd, done) else done(null)
@@ -167,10 +172,12 @@ class Chats(private val project: Project) : Disposable {
             findPullRequest = pullRequests::find,
             retryLater = { delay, task -> AppExecutorUtil.getAppScheduledExecutorService().schedule(task, delay, TimeUnit.MILLISECONDS) },
             onAwakeNeedChanged = { need -> SleepGuard.getInstance().update(chat, need) },
+            toolOutput = { c, name, content -> tickets.toolOutput(c, name, content) },
         )
         tracker.register(chat.id)
         git.settle(chat.id, chat.cwd)
         chats += chat
+        ticketWatches[chat.id] = tickets.attach(chat)
         recordStartCommit(chat, spec)
         chat.refreshPullRequest()
         if (spec.resumeId != null) chat.start()
@@ -198,6 +205,7 @@ class Chats(private val project: Project) : Disposable {
             tracker.forget(chat.id)
             checkpoints.forget(chat.id)
             git.forget(chat.id)
+            ticketWatches.remove(chat.id)?.invoke()
         }
     }
 

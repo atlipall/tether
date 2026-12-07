@@ -59,6 +59,35 @@ window.runTicketsTests = function () {
     key(popover(), 'Escape');
   });
 
+  test('a snapshot keeps focus in the open popover', () => {
+    const tracked = (status, statusLabel) => [t('CU-400'), t('CU-501', { parent: 'clickup:CU-400', parentDisplayId: 'CU-400', status, statusLabel }), t('CU-502', { parent: 'clickup:CU-400' })];
+    chips()[0].click();
+    assert(document.activeElement === popover().querySelector('select'), 'the select has focus');
+    receive({ type: 'tickets', current: 'clickup:CU-501', tracked: tracked('blocked', 'Blocked'), seen: [] });
+    const select = popover().querySelector('select');
+    assert(document.activeElement === select, 'focus stays on the select, not ' + document.activeElement.tagName);
+    assert(select.value === 'blocked', 'the select shows the new status');
+    popover().querySelector('[data-act="remove"]').focus();
+    receive({ type: 'tickets', current: 'clickup:CU-501', tracked: tracked('working', 'Working'), seen: [] });
+    assert(document.activeElement === popover().querySelector('[data-act="remove"]'), 'focus stays on the same action');
+    key(document.activeElement, 'Escape');
+    assert(popover().hidden, 'Escape still closes');
+    assert(document.activeElement === chips()[0], 'focus back on the chip');
+  });
+
+  test('a snapshot keeps focus on All…\'s rows', () => {
+    receive({ type: 'tickets', tracked: [t('CU-1')], seen: [t('CU-8'), t('CU-9')] });
+    more().click();
+    popover().querySelector('[data-add="clickup:CU-9"]').focus();
+    receive({ type: 'tickets', tracked: [t('CU-1'), t('CU-8')], seen: [t('CU-9')] });
+    assert(document.activeElement === popover().querySelector('[data-add="clickup:CU-9"]'), 'focus stays on the same Add');
+    popover().querySelector('[data-add="clickup:CU-9"]').click();
+    receive({ type: 'tickets', tracked: [t('CU-1'), t('CU-8'), t('CU-9')], seen: [] });
+    assert(popover().contains(document.activeElement), 'focus moves to the first control when its own is gone, not ' + document.activeElement.tagName);
+    key(document.activeElement, 'Escape');
+    receive({ type: 'tickets', current: 'clickup:CU-501', tracked: [t('CU-400'), t('CU-501', { parent: 'clickup:CU-400', parentDisplayId: 'CU-400', status: 'working', statusLabel: 'Working' }), t('CU-502', { parent: 'clickup:CU-400' })], seen: [] });
+  });
+
   test('Open in Tracker and Remove from Chat send the ticket', () => {
     chips()[1].click();
     popover().querySelector('[data-act="open"]').click();

@@ -40,15 +40,25 @@ window.Tickets = (function () {
       return state.tracked.filter((t) => !parents.has(t.key));
     }
 
-    /** Takes a `tickets` snapshot: redraws the strip and the open popover, closing it if its ticket is gone. */
+    /**
+     * Takes a `tickets` snapshot: redraws the strip and the open popover, closing it if its ticket is gone. Focus inside
+     * the popover stays on the same control after the redraw, or moves to its first control when that one is gone.
+     */
     function update(msg) {
       state = { tracked: msg.tracked || [], seen: msg.seen || [], current: msg.current || null };
       renderStrip();
-      if (openFor === 'all') renderAll();
-      else if (openFor) {
-        const t = find(openFor);
-        if (t) renderTicket(t); else close(false);
-      }
+      if (!openFor) return;
+      const t = openFor === 'all' ? null : find(openFor);
+      if (openFor !== 'all' && !t) { close(popover.contains(document.activeElement)); return; }
+      const focused = popover.contains(document.activeElement) ? controlSelector(document.activeElement) : null;
+      if (t) renderTicket(t); else renderAll();
+      if (focused) (popover.querySelector(focused) || popover.querySelector(CONTROLS) || popover).focus();
+    }
+
+    /** A selector that finds popover control [el] again after a redraw: by its tag and the data attribute naming it. */
+    function controlSelector(el) {
+      const named = ['act', 'add', 'chat'].find((name) => el.dataset[name]);
+      return el.tagName.toLowerCase() + (named ? '[data-' + named + '="' + CSS.escape(el.dataset[named]) + '"]' : '');
     }
 
     /** The tracked or seen ticket with [key], if the chat has it. */

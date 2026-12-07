@@ -21,7 +21,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy-again.outputs.page_url || steps.deploy-last-time.outputs.page_url }}
     env:
       PAGES_ARTIFACT: github-pages-${{ github.run_attempt }}
     steps:
@@ -53,7 +53,30 @@ jobs:
           name: ${{ env.PAGES_ARTIFACT }}
           path: site
 
+      # The artifact can take a while to become visible to deploy-pages: https://github.com/actions/deploy-pages/issues/451
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT }}
+
+      - name: Wait for the artifact to become visible
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 15
+
+      - id: deploy-again
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT }}
+
+      - name: Wait longer for the artifact to become visible
+        if: steps.deploy-again.outcome == 'failure'
+        run: sleep 45
+
+      - id: deploy-last-time
+        if: steps.deploy-again.outcome == 'failure'
         uses: actions/deploy-pages@v4
         with:
           artifact_name: ${{ env.PAGES_ARTIFACT }}

@@ -47,9 +47,10 @@ object TicketSpotter {
         }
         val listed = listedObjects(root)
         val top = listed ?: listOfNotNull(root as? JsonObject)
-        val tickets = top.mapNotNull { ticket(tracker, it, parent = null, nested = false) }
-        if (tickets.isEmpty()) return null
-        val children = top.zip(tickets).flatMap { (obj, t) -> children(tracker, obj, t.key) }
+        val pairs = top.mapNotNull { obj -> ticket(tracker, obj, parent = null, nested = false)?.let { obj to it } }
+        if (pairs.isEmpty()) return null
+        val tickets = pairs.map { it.second }
+        val children = pairs.flatMap { (obj, t) -> children(tracker, obj, t.key) }
         val sameParent = tickets.mapTo(HashSet()) { it.parent }.singleOrNull() != null
         val searched = listed != null && tickets.size > MAX_SEEN_FROM_LIST && !sameParent
         val addsSeen = (if (searched) emptyList() else tickets) + children

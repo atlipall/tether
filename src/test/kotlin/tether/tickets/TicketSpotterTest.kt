@@ -50,6 +50,19 @@ class TicketSpotterTest {
         assertTrue(r.tickets.all { it.parent == TicketKey("clickup", "p1") })
     }
 
+    @Test fun subtasksStayWithTheirOwnParentWhenAnEarlierItemIsDropped() {
+        val list = """{"tasks":[
+            {"id":"x","name":"no url","subtasks":[{"id":"s1","name":"Orphan","url":"https://x/s1"}]},
+            {"id":"A","name":"Ticket A","url":"https://x/A","subtasks":[{"id":"a1","name":"Child of A","url":"https://x/a1"}]}
+        ]}"""
+        val r = TicketSpotter.spot("clickup", list)!!
+        assertEquals(listOf(TicketKey("clickup", "A")), r.tickets.filter { it.parent == null }.map { it.key })
+        val child = r.tickets.single { it.key.id == "a1" }
+        assertEquals(TicketKey("clickup", "A"), child.parent)
+        assertTrue(r.tickets.none { it.key.id == "s1" })
+        assertTrue(r.tickets.none { it.key.id == "x" })
+    }
+
     @Test fun linearIssueAndChildrenWithoutUrls() {
         val r = TicketSpotter.spot("linear", fixture("linear-get-issue.json"))!!
         val (issue, child) = r.tickets

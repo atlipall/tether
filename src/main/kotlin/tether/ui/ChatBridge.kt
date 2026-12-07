@@ -33,6 +33,7 @@ import tether.session.BackgroundProcess
 import tether.session.Agent
 import tether.session.BranchBar
 import tether.session.Chat
+import tether.session.Chats
 import tether.session.ChatItem
 import tether.session.Choice
 import tether.session.FileDiff
@@ -48,6 +49,11 @@ import tether.skills.Skill
 import tether.skills.SkillAction
 import tether.skills.SkillActions
 import tether.skills.SkillCatalog
+import tether.tickets.TicketHub
+import tether.tickets.TicketKey
+import tether.tickets.TicketMessages
+import tether.tickets.TicketStatus
+import tether.tickets.TicketStore
 import com.intellij.ide.BrowserUtil
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
@@ -89,6 +95,12 @@ class ChatBridge(
     private val session get() = chat.session
     private val branches get() = BranchGuard.getInstance(project)
     @Volatile private var unsubscribe: (() -> Unit)? = null
+
+    /** Stops the ticket-store subscription that keeps the page's ticket strip current. */
+    @Volatile private var ticketWatch: (() -> Unit)? = null
+
+    /** The session id whose tickets the page was last sent, so [state] can send them again once a new chat gets one. */
+    @Volatile private var ticketsSession: String? = null
 
     /** Runs image work (decoding, scaling, reading files) off the EDT. Tests make it synchronous. */
     internal var offEdt: (() -> Unit) -> Unit = { task -> IMAGE_EXECUTOR.execute { task() } }
@@ -153,6 +165,8 @@ class ChatBridge(
                 post(Theme.message())
                 post(historyMessage(chat.promptHistory.entries()))
                 if (unsubscribe == null) unsubscribe = chat.promptHistory.subscribe { post(historyMessage(it)) }
+                postTickets()
+                if (ticketWatch == null) ticketWatch = TicketStore.getInstance(project).subscribe { postTickets() }
                 dropUnfinishedUploads()
                 chat.attach(this)
                 restoreComposer()
@@ -240,6 +254,8 @@ class ChatBridge(
             }
             "openTurnChanges" -> turnDiffs(msg)?.let(showTurnChanges)
             "copy" -> post(copiedMessage(msg.long("reqId") ?: 0, copy(msg)))
+            "ticketAdd", "ticketRemove", "ticketStatus" -> ticketRequest(msg)
+            "switchChat" -> msg.str("name")?.let { name -> chats().firstOrNull { it.title == name } }?.let { ChatTabs.find(project)?.select(it) }
             "openUrl" -> msg.str("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let(BrowserUtil::browse)
             "findFiles" -> findFiles(msg.long("reqId") ?: 0, msg.str("query").orEmpty().take(MAX_FILE_QUERY))
             "resolvePaths" -> resolvePaths(msg.long("reqId") ?: 0, msg.arr("candidates").orEmpty().mapNotNull { (it as? JsonPrimitive)?.content }.distinct().take(MAX_PATH_CANDIDATES))
@@ -487,6 +503,8 @@ class ChatBridge(
     fun dispose() {
         unsubscribe?.invoke()
         unsubscribe = null
+        ticketWatch?.invoke()
+        ticketWatch = null
         uploads.clear()
         preparing.clear()
     }
@@ -509,12 +527,54 @@ class ChatBridge(
         put("item", item.toJson())
     }.toString())
 
-    override fun state(state: SessionState, mode: String?) = post(buildJsonObject {
-        put("type", "state")
-        put("state", state.name)
+    override fun state(state: SessionState, mode: String?) {
+        post(buildJsonObject {
+            put("type", "state")
+            put("state", state.name)
 
-        put("mode", mode)
-    }.toString())
+            put("mode", mode)
+        }.toString())
+        if (chat.session.sessionId != ticketsSession) postTickets()
+    }
+
+    /** The user added, removed or set the status of a ticket in this chat's strip. */
+    private fun ticketRequest(msg: JsonObject) {
+        val session = chat.session.sessionId ?: return
+        val key = msg.str("key")?.let(TicketKey::parse) ?: return
+        val store = TicketStore.getInstance(project)
+        when (msg.str("type")) {
+            "ticketAdd" -> store.add(session, key)
+            "ticketRemove" -> store.remove(session, key)
+            "ticketStatus" -> msg.str("status")?.let(TicketStatus::parse)?.let { store.setStatus(session, key, it) }
+        }
+    }
+
+    /**
+     * Sends the page this chat's tickets and remembers the session they were for. A chat without a session yet has
+     * none; the page keeps the strip hidden until the first snapshot. Any thread.
+     */
+    private fun postTickets() {
+        val session = chat.session.sessionId ?: return
+        ticketsSession = session
+        val hub = TicketHub.getInstance(project)
+        val json = TicketStore.getInstance(project).read { book ->
+            TicketMessages.snapshot(
+                book.view(session),
+                parentOf = book::ticket,
+                others = { key ->
+                    book.holders(key).filter { it != session }.mapNotNull { other ->
+                        hub.chatFor(other)?.let { TicketMessages.Other(it.title, File(it.cwd).name, book.current(other)?.key == key) }
+                    }
+                },
+                lastBy = hub::chatName,
+                self = session,
+            )
+        }
+        post(json.toString())
+    }
+
+    /** Every chat open in the project. */
+    private fun chats() = Chats.getInstance(project).all()
 
     override fun modes(modes: List<Choice>) = post(buildJsonObject {
         put("type", "modes")

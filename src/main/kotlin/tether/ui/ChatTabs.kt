@@ -6,6 +6,8 @@ import tether.session.Chat
 import tether.session.ChatSpec
 import tether.session.Chats
 import tether.session.Transcript
+import tether.tickets.TicketMessages
+import tether.tickets.TicketStore
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
@@ -29,7 +31,7 @@ class ChatTabs(private val project: Project, private val toolWindow: ToolWindow)
     fun open(spec: ChatSpec, resumed: Transcript? = chats.read(spec)): Chat {
         val registry = chats
         val chat = registry.open(spec, resumed)
-        val content = ContentFactory.getInstance().createContent(null, chat.title, false)
+        val content = ContentFactory.getInstance().createContent(null, tabTitle(chat), false)
         content.isCloseable = true
         content.putUserData(CHAT, chat)
         val closed = AtomicBoolean(false)
@@ -39,8 +41,10 @@ class ChatTabs(private val project: Project, private val toolWindow: ToolWindow)
         content.preferredFocusableComponent = panel.browser.component
         showStatusIcon(content, chat, closed)
         chat.onTitleChanged = {
-            ApplicationManager.getApplication().invokeLater({ if (!closed.get()) content.displayName = chat.title }, project.disposed)
+            ApplicationManager.getApplication().invokeLater({ if (!closed.get()) content.displayName = tabTitle(chat) }, project.disposed)
         }
+        val ticketWatch = TicketStore.getInstance(project).subscribe { if (!closed.get()) content.displayName = tabTitle(chat) }
+        Disposer.register(content) { ticketWatch() }
         val follower = CheckoutFollower.getInstance(project)
         chat.onCwdChanged = {
             ApplicationManager.getApplication().invokeLater({ follower.refresh() }, project.disposed)
@@ -48,6 +52,12 @@ class ChatTabs(private val project: Project, private val toolWindow: ToolWindow)
         toolWindow.contentManager.addContent(content)
         toolWindow.contentManager.setSelectedContent(content, true)
         return chat
+    }
+
+    /** The tab's name: the chat's title and its current ticket. */
+    private fun tabTitle(chat: Chat): String {
+        val current = chat.session.sessionId?.let { s -> TicketStore.getInstance(project).read { it.current(s) } }
+        return TicketMessages.tabTitle(chat.title, current)
     }
 
     /**

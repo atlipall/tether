@@ -34,7 +34,10 @@ window.Tickets = (function () {
     let hadChips = false;
 
     const dot = (status) => h('span', { class: 'tdot ts-' + (status || 'none'), 'aria-hidden': 'true' });
+    /** A chip's accessible name: its id and status, with the step when there is one. */
     const label = (t) => t.displayId + ', ' + (t.statusLabel || 'No status') + (t.step ? ': ' + t.step : '');
+    /** A chip's hover text: its id and title, then its status and step on the next line. */
+    const hover = (t) => t.displayId + (t.title ? ' ' + t.title : '') + '\n' + (t.statusLabel || 'No status') + (t.step ? ': ' + t.step : '');
 
     /** Tracked tickets that get a chip: not a parent of another tracked ticket. */
     function chipTickets() {
@@ -77,7 +80,7 @@ window.Tickets = (function () {
       if (shown.length) hadChips = true;
       strip.hidden = shown.length === 0 && !(hadChips && state.seen.length);
       strip.replaceChildren(...shown.map((t) => {
-        const chip = h('button', { class: 'tchip' + (t.status === 'done' ? ' done' : ''), 'data-key': t.key, title: label(t), 'aria-label': label(t),
+        const chip = h('button', { class: 'tchip' + (t.status === 'done' ? ' done' : ''), 'data-key': t.key, title: hover(t), 'aria-label': label(t),
           'aria-haspopup': 'dialog', 'aria-expanded': String(openFor === t.key), tabindex: '-1' }, dot(t.status), t.displayId);
         if (t.key === state.current) chip.setAttribute('aria-current', 'true');
         return chip;

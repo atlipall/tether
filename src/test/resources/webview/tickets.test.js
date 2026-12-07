@@ -24,6 +24,8 @@ window.runTicketsTests = function () {
     assert(chips().map((c) => c.textContent).join() === 'CU-501,CU-502', 'chips: ' + chips().map((c) => c.textContent).join());
     assert(chips()[0].getAttribute('aria-current') === 'true', 'current chip is marked');
     assert(chips()[0].getAttribute('aria-label') === 'CU-501, Working', 'label carries the status');
+    const tipOf = (el) => el.getAttribute('title') || el.dataset.tip || '';
+    assert(tipOf(chips()[0]) === 'CU-501 T CU-501\nWorking', 'hover shows the id and title, then the status: ' + JSON.stringify(tipOf(chips()[0])));
   });
 
   test('Tab enters the strip once and the arrows move between chips', () => {

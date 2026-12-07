@@ -52,7 +52,7 @@ An in-process tool alongside `diagnostics` and `fixes`. No permission prompt: it
   - Not found, with a url: creates a bare record. Tracker from the host (`app.clickup.com` → clickup, `linear.app` → linear, `*.atlassian.net` → jira, `github.com` → github, else the host); id from the url path. Later tool results fill it in.
   - Not found, without a url: an error naming the ticket: "Tether doesn't know CU-999 yet. Pass the ticket's url, or fetch it with the tracker's tools first." With an array, the known tickets are still tracked and the reply lists the unknown ones.
 - **Reply** names other chats holding the ticket ("also in 'Review fixes', Working").
-- **Description** says when to call it: on starting a ticket, opening a PR, stopping with a question, getting blocked, or finishing; and, when asked to work through a ticket's subtickets, to track all the subtickets as Queued in one call and not track the parent. Tether's system-prompt note gets one line: "When you work on a ticket from a tracker, call track_ticket."
+- **Description** says when to call it: on starting a ticket, opening a PR, stopping with a question, getting blocked, or finishing; and, when asked to work through a ticket's subtickets, to track all the subtickets as Queued in one call and not track the parent. Tether has no system prompt, so the description carries all of this.
 - Claude gets no remove action; it reports Done.
 
 ### `TicketNotes`
@@ -65,7 +65,7 @@ Modelled on `ide/GitTracker.kt`.
 
 ### ACP agents
 
-Spotting works unchanged. If an agent can't call Tether's tools, its tickets stay seen; the user can add them and set their status in the popover.
+Not covered for now. ACP tool updates carry a display title rather than an `mcp__server__tool` name, so the spotter can't tell which tracker a result came from, and ACP chats show no strip.
 
 ## UI
 
@@ -82,7 +82,7 @@ Spotting works unchanged. If an agent can't call Tether's tools, its tickets sta
 
 Modelled on the skills popover: a non-modal `role="dialog"` anchored to its chip, closed by Esc, a click outside or opening another chip.
 
-- Content: title, status and tracker status, step, PR link, "Part of CU-400" for a subticket, "Also in: <chat> · <worktree> · <status>" (each chat name a link that switches to its tab), last change (when, which chat or "you").
+- Content: title, status and tracker status, step, PR link, "Part of CU-400" for a subticket, "Also in: <chat> · <worktree>", plus "current ticket" when it is that chat's current one (status is shared, so it isn't repeated; each chat name is a link that switches to its tab), last change (when, which chat or "you").
 - A status menu to set the status, for Claude and ACP chats alike.
 - Actions: **Open in Tracker**, **Show Last Mention**, **Remove from Chat**. Remove has no confirmation: it only drops the ticket from this chat, and All… can add it back.
 - **All…** opens the same popover with the chat's tickets in two groups, Tracked and Seen; subtickets are grouped under their parent. Each seen row has an **Add** button.
@@ -108,9 +108,9 @@ With a current ticket the tab reads "Recipe polish · CU-412". `ChatTabs` listen
 
 ### Event rows in the log
 
-Built from the transcript, so they survive a reload with no extra storage.
+A `ChatItem.TicketEvent` item, built from the transcript, so rows survive a reload with no extra storage. A reload restores only user and assistant text, so rows can't be tool rows.
 
-- **This chat's changes:** `renderTool` special-cases `track_ticket` (as it does `TodoWrite`) and draws event rows ("Picked up CU-412", "CU-412 → In review · PR #57", "Queued 14 subtickets of CU-400") instead of compact tool rows.
+- **This chat's changes:** `track_ticket`'s reply starts `[Tether] Tracked …`; live, the chat turns the tool's output into a row, and on reload `SessionStore` does the same from the `tool_result` line. The page hides `track_ticket`'s tool row.
 - **Other chats' and popover changes:** shown live as dashed rows as soon as they happen; clicking the chat name switches to its tab. On reload, `SessionStore.stripIdeNotes` turns the `[IDE] Tickets:` note into dashed rows instead of dropping it, so they appear just before the message that carried the note. A change that was never delivered (no message sent afterwards) is not rebuilt on reload; the strip still shows the current state.
 
 ## Stored state

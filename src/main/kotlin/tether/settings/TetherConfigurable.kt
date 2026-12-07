@@ -2,6 +2,7 @@ package tether.settings
 
 import tether.cli.PermissionMode
 import tether.follow.CheckoutFollower
+import tether.power.SleepGuard
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.project.ProjectManager
@@ -19,13 +20,14 @@ class TetherConfigurable : BoundConfigurable("Tether") {
     private val state get() = TetherSettings.getInstance().state
 
     /**
-     * Saves the form, re-themes open chats when the chat font size changed so it shows at once, and refreshes each open
-     * project's checkout follower; only projects whose chat tool window is open have one.
+     * Saves the form, re-themes open chats when the chat font size changed so it shows at once, applies the keep-awake
+     * settings to the open chats, and refreshes each open project's checkout follower; only projects whose chat tool window is open have one.
      */
     override fun apply() {
         val fontPercentBefore = state.chatFontPercent
         super.apply()
         if (state.chatFontPercent != fontPercentBefore) Theme.changed()
+        SleepGuard.getInstance().refresh()
         ProjectManager.getInstance().openProjects.forEach { project ->
             project.serviceIfCreated<CheckoutFollower>()?.refresh()
         }
@@ -56,6 +58,16 @@ class TetherConfigurable : BoundConfigurable("Tether") {
                 checkBox("Bounce the IDE's icon when a chat needs you")
                     .bindSelected({ state.requestAppAttention }, { state.requestAppAttention = it })
                     .comment("While the IDE is in the background, its Dock icon bounces until you return when a chat asks a question or for permission, and once when a reply finishes. On Windows and Linux, the taskbar button flashes instead.")
+            }
+            row {
+                checkBox("Keep the computer awake while an agent works")
+                    .bindSelected({ state.keepAwakeWhileWorking }, { state.keepAwakeWhileWorking = it })
+                    .comment("The computer doesn't go to sleep on its own while a chat runs a turn or background agents. The display can still turn off, and closing a laptop's lid still puts it to sleep.")
+            }
+            row {
+                checkBox("Keep the computer awake while Remote Control is on")
+                    .bindSelected({ state.keepAwakeWithRemoteControl }, { state.keepAwakeWithRemoteControl = it })
+                    .comment("So you can continue a chat from claude.ai or the Claude app while you're away, even when Claude isn't working.")
             }
         }
         group("Claude") {

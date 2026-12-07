@@ -32,6 +32,10 @@ class TetherSettings : SimplePersistentStateComponent<TetherSettings.State>(Stat
         var checkEdits by property(true)
         /** While the IDE is in the background, its Dock or taskbar icon asks for attention when a chat waits or finishes. */
         var requestAppAttention by property(true)
+        /** The computer doesn't go to sleep on its own while a chat's agent works; see `SleepGuard`. */
+        var keepAwakeWhileWorking by property(false)
+        /** The computer doesn't go to sleep on its own while a chat has Remote Control on, working or not; see `SleepGuard`. */
+        var keepAwakeWithRemoteControl by property(false)
         /** Command line of the ACP agent new chats offer besides Claude; empty offers none. */
         var acpCommand by string("hermes acp")
         /** The agent last selected in a new chat (`claude` or `acp`); the next new chat starts with it. */

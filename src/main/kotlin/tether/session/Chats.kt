@@ -17,6 +17,7 @@ import tether.ide.EditTracker
 import tether.ide.GitTracker
 import tether.ide.TurnCheckpoints
 import tether.ide.tools.ChatIdeHost
+import tether.power.SleepGuard
 import tether.settings.TetherSettings
 import com.intellij.openapi.Disposable
 import com.intellij.execution.configurations.PathEnvironmentVariableUtil
@@ -165,6 +166,7 @@ class Chats(private val project: Project) : Disposable {
             modelCatalog = modelCatalog,
             findPullRequest = pullRequests::find,
             retryLater = { delay, task -> AppExecutorUtil.getAppScheduledExecutorService().schedule(task, delay, TimeUnit.MILLISECONDS) },
+            onAwakeNeedChanged = { need -> SleepGuard.getInstance().update(chat, need) },
         )
         tracker.register(chat.id)
         git.settle(chat.id, chat.cwd)
@@ -192,6 +194,7 @@ class Chats(private val project: Project) : Disposable {
     fun close(chat: Chat) {
         if (chats.remove(chat)) {
             chat.dispose()
+            SleepGuard.getInstance().forget(chat)
             tracker.forget(chat.id)
             checkpoints.forget(chat.id)
             git.forget(chat.id)

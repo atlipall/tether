@@ -745,6 +745,30 @@ class ChatsTest : BasePlatformTestCase() {
         }
     }
 
+    fun testAChatReportsItNeedsTheComputerAwakeWhileWorkingAndWhileRemoteControlIsOn() {
+        val connection = FakeConnection()
+        val needs = mutableListOf<tether.power.AwakeNeed>()
+        val chat = Chat(
+            id = 95, spec = ChatSpec.inProject(root), history = emptyList(), connector = { connection },
+            editNote = { null },
+            onAwakeNeedChanged = { needs += it },
+        )
+        try {
+            chat.start()
+            connection.emit(Fx.initResponseWithModels(connection.lastRequestId("initialize")))
+            chat.send("work")
+            assertEquals(tether.power.AwakeNeed(working = true, remoteControl = false), needs.last())
+            chat.setRemoteControl(true)
+            connection.emit(Fx.remoteControlOn(connection.lastRequestId("remote_control")))
+            assertEquals(tether.power.AwakeNeed(working = true, remoteControl = true), needs.last())
+            connection.emit(Fx.result())
+            assertEquals(tether.power.AwakeNeed(working = false, remoteControl = true), needs.last())
+            assertEquals(chat.awakeNeed, needs.last())
+        } finally {
+            chat.dispose()
+        }
+    }
+
     fun testFailedPullRequestLookupIsRetriedWithBackoffUntilGitHubAnswers() {
         val repo = gitRepo() ?: return
         val opened = tether.git.PullRequest(9, "https://github.com/o/r/pull/9", "Nine", tether.git.PullRequest.Status.OPEN)

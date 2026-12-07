@@ -11,6 +11,7 @@ import tether.context.AttachedFiles
 import tether.context.ContextNotes
 import tether.context.EditorContext
 import tether.git.PullRequest
+import tether.power.AwakeNeed
 import tether.git.PullRequestLookup
 import tether.git.WorkingTrees
 import tether.git.WorktreeBranches
@@ -180,6 +181,8 @@ class Chat(
      * not answer is tried again. Null never tries again.
      */
     private val retryLater: ((delayMillis: Long, task: Runnable) -> Unit)? = null,
+    /** Called with [awakeNeed] whenever it may have changed, on the CLI reader thread or the EDT; never once disposed. */
+    private val onAwakeNeedChanged: (AwakeNeed) -> Unit = {},
 ) {
     val label: String = spec.label
 
@@ -247,6 +250,22 @@ class Chat(
     val waiting: Boolean get() = synchronized(activityLock) { sessionActivity == Activity.Waiting }
 
     /**
+     * Why this chat wants the computer kept awake: its agent works without waiting for the user, or Remote Control is on
+     * (or still turning off). See `SleepGuard`.
+     */
+    val awakeNeed: AwakeNeed
+        get() = AwakeNeed(working = working, remoteControl = remoteControl?.reachable == true)
+
+    /** True while the agent works: busy, but not waiting for the user. */
+    private val working: Boolean
+        get() = synchronized(activityLock) { sessionActivity.let { it != null && it != Activity.Waiting } }
+
+    /** Tells [onAwakeNeedChanged] the current [awakeNeed], unless the chat is closed and no longer counts. */
+    private fun publishAwakeNeed() {
+        if (!disposed) onAwakeNeedChanged(awakeNeed)
+    }
+
+    /**
      * Called on the CLI reader thread (or the EDT) when [busy] or [waiting] changes; `turnEnded` is true when the chat
      * went from busy to idle.
      */
@@ -291,7 +310,10 @@ class Chat(
         override fun onActivity(activity: Activity?) {
             val was = synchronized(activityLock) { sessionActivity.also { sessionActivity = activity } }
             publishActivity()
-            if (was.status() != activity.status()) onStatusChanged?.invoke(was != null && activity == null)
+            if (was.status() != activity.status()) {
+                onStatusChanged?.invoke(was != null && activity == null)
+                publishAwakeNeed()
+            }
         }
 
         override fun onContext(usage: ContextUsage) {
@@ -337,6 +359,7 @@ class Chat(
             if (state == remoteControl) return
             remoteControl = state
             view?.remoteControl(state)
+            publishAwakeNeed()
         }
 
         /** Their text goes back into the message box, so a stopped turn loses nothing the user typed (images aside). */
@@ -734,7 +757,7 @@ class Chat(
     /** Messages waiting for their git note and editor context, oldest first; only the head resolves, so order is kept. EDT only. */
     private val outbox = ArrayDeque<Outgoing>()
     private var resolving = false
-    private var disposed = false
+    @Volatile private var disposed = false
 
     /**
      * EDT only (the edit note saves documents, the context reads the editor). Ignored while the session is dead.

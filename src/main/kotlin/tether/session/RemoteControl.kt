@@ -5,6 +5,9 @@ package tether.session
  * long as the chat's process: a restarted or reopened chat starts with it off.
  */
 sealed interface RemoteControl {
+    /** Whether the chat can be reached from claude.ai or the Claude app: on, or not off yet. */
+    val reachable: Boolean get() = this is On || this is Stopping
+
     data object Off : RemoteControl
 
     /** Asked to turn on; the CLI hasn't answered yet. */

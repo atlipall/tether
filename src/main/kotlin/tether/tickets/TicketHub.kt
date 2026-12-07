@@ -17,11 +17,15 @@ import java.util.concurrent.atomic.AtomicLong
  */
 @Service(Service.Level.PROJECT)
 class TicketHub(private val project: Project) {
+    /** The project's ticket store. */
     private val store get() = TicketStore.getInstance(project)
+    /** Numbers the live ticket rows, so their ids never repeat. */
     private val rows = AtomicLong()
+    /** Each open chat's baseline for its next ticket note. */
     private val notes = TicketNotes(
         read = { session -> store.read { it.view(session).tracked } },
         chatName = ::chatName,
+        clock = { store.clock() },
     )
 
     /** The open chat whose Claude session is [session], or null. */
@@ -30,9 +34,15 @@ class TicketHub(private val project: Project) {
     /** The title of the open chat whose Claude session is [session], or null. */
     fun chatName(session: String): String? = chatFor(session)?.title
 
-    /** Starts following [chat]; returns what stops it. EDT. */
+    /**
+     * Starts following [chat]: its tickets and ticket-note baseline follow a change of session id, and other chats'
+     * changes show in its log. Returns what stops it and forgets its baseline. EDT.
+     */
     fun attach(chat: Chat): () -> Unit {
-        chat.onSessionMoved = { from, to -> store.moveChat(from, to) }
+        chat.onSessionMoved = { from, to ->
+            store.moveChat(from, to)
+            notes.move(from, to)
+        }
         val unsubscribe = store.subscribe { change -> showElsewhere(chat, change) }
         return {
             unsubscribe()
@@ -66,6 +76,7 @@ class TicketHub(private val project: Project) {
         }
     }
 
+    /** A fresh id for a live ticket row: `ticket-N`, which can't clash with transcript rows' ids. */
     private fun nextId() = "ticket-${rows.incrementAndGet()}"
 
     companion object {

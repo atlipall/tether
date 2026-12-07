@@ -76,4 +76,24 @@ class TicketHubTest : BasePlatformTestCase() {
         hub.toolOutput(a, TrackTicketTool.FULL_NAME, "[Tether] Tracked CU-1 as Working.")
         assertEquals(listOf("CU-1"), a.items().filterIsInstance<ChatItem.TicketEvent>().single().tickets)
     }
+
+    fun testATicketTrackedMidTurnAndSetByTheUserIsInTheNextNote() {
+        val a = started("sa")
+        store.spot("sa", "mcp__claude_ai_ClickUp__clickup_get_task", task)
+        assertNull(hub.note(a))
+        store.track("sa", listOf("CU-1"), TicketStatus.WORKING, null, null, null)
+        store.setStatus("sa", TicketKey("clickup", "t1"), TicketStatus.BLOCKED)
+        assertEquals(TicketEvents.NOTE_HEADER + "\n- CU-1: Blocked, set by the user", hub.note(a))
+    }
+
+    fun testTheNoteBaselineFollowsAForkedSession() {
+        val a = started("sa")
+        store.spot("sa", "mcp__claude_ai_ClickUp__clickup_get_task", task)
+        store.track("sa", listOf("CU-1"), TicketStatus.WORKING, null, null, null)
+        assertNull(hub.note(a))
+        connections.last().emit(Fx.init(sessionId = "sa2"))
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        store.setStatus("sa2", TicketKey("clickup", "t1"), TicketStatus.BLOCKED)
+        assertEquals(TicketEvents.NOTE_HEADER + "\n- CU-1: Blocked, set by the user", hub.note(a))
+    }
 }

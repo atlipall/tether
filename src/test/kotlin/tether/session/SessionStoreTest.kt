@@ -22,6 +22,28 @@ class SessionStoreTest {
         return File(dir, "$id.jsonl").apply { writeText(lines.joinToString("\n")); setLastModified(modified) }
     }
 
+    private fun trackCall(id: String) =
+        """{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"$id","name":"mcp__tether__track_ticket","input":{"ticket":"CU-1","status":"Working"}}]}}"""
+    private fun trackResult(id: String, text: String) =
+        """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"$id","content":${kotlinx.serialization.json.JsonPrimitive(text)}}]}}"""
+
+    @Test fun trackTicketRepliesComeBackAsRows() {
+        val store = SessionStore(tmp.root)
+        write(store, "s", 1, user("work on CU-1"), trackCall("tu1"), trackResult("tu1", "[Tether] Tracked CU-1 as Working."), assistant("on it"))
+        val items = store.read(cwd, "s").items
+        assertEquals(ChatItem.TicketEvent("h-1", listOf("CU-1"), "Working", source = ChatItem.TicketEvent.Source.OWN), items[1])
+        assertEquals(ChatItem.AssistantText("h-2", "on it", false), items[2])
+    }
+
+    @Test fun ticketNotesComeBackAsRowsBeforeTheMessage() {
+        val store = SessionStore(tmp.root)
+        val note = "[IDE] Tickets changed outside this chat since your last message:\n- CU-1: In review in chat 'Review fixes' (PR #57)"
+        write(store, "s", 1, user("$note\n\nnext"))
+        val items = store.read(cwd, "s").items
+        assertEquals(ChatItem.TicketEvent("h-0n0", listOf("CU-1"), "In review", "#57", null, ChatItem.TicketEvent.Source.OTHER, "Review fixes"), items[0])
+        assertEquals(ChatItem.UserText("h-1", "next"), items[1])
+    }
+
     private fun user(text: String) = """{"type":"user","message":{"role":"user","content":${kotlinx.serialization.json.JsonPrimitive(text)}},"sessionId":"s"}"""
     private fun meta(text: String) = """{"type":"user","isMeta":true,"message":{"role":"user","content":"$text"}}"""
     private fun assistant(text: String) = """{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"$text"}]}}"""

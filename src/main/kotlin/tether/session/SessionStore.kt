@@ -7,6 +7,8 @@ import tether.cli.bool
 import tether.cli.obj
 import tether.cli.parseJsonObject
 import tether.cli.str
+import tether.tickets.TicketEvents
+import tether.tickets.TrackTicketTool
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -87,6 +89,7 @@ class SessionStore(private val claudeHome: File) {
         val modified = file.lastModified()
         val length = file.length()
         val items = mutableListOf<ChatItem>()
+        val trackCalls = HashSet<String>()
         var lastAssistant: String? = null
         var startedAt: Long? = null
         val title = TitleScan()
@@ -97,11 +100,16 @@ class SessionStore(private val claudeHome: File) {
                 if (startedAt == null) startedAt = obj.str("timestamp")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
                 when (obj.str("type")) {
                     "user" if isCompactSummary(obj) -> items += ChatItem.Notice("h-${items.size}", COMPACTED_NOTICE, isError = false)
-                    "user" -> userMessage(obj)?.let {
-                        if (title.first == null) title.first = it.text.ifBlank { null }
-                        items += ChatItem.UserText("h-${items.size}", it.text, attached = it.attached)
+                    "user" -> {
+                        trackReplies(obj, trackCalls).forEach { items += TicketEvents.fromReply("h-${items.size}", it) ?: return@forEach }
+                        items += noteRows(obj, "h-${items.size}n")
+                        userMessage(obj)?.let {
+                            if (title.first == null) title.first = it.text.ifBlank { null }
+                            items += ChatItem.UserText("h-${items.size}", it.text, attached = it.attached)
+                        }
                     }
                     "assistant" -> {
+                        trackCallIds(obj).forEach(trackCalls::add)
                         assistantText(obj)?.let { items += ChatItem.AssistantText("h-${items.size}", it, false) }
                         if (obj.bool("isSidechain") != true) obj.str("uuid")?.let { lastAssistant = it }
                     }
@@ -123,7 +131,7 @@ class SessionStore(private val claudeHome: File) {
     private fun mayShow(line: String): Boolean = when {
         line.contains(TITLE_TYPE) || line.contains(ASSISTANT_TYPE) || line.contains(LOCAL_COMMAND_SUBTYPE) -> true
         !line.contains(USER_TYPE) -> false
-        else -> !line.contains(TOOL_RESULT_TYPE) || line.contains(TEXT_TYPE) || line.contains(IMAGE_TYPE)
+        else -> !line.contains(TOOL_RESULT_TYPE) || line.contains(TEXT_TYPE) || line.contains(IMAGE_TYPE) || line.contains(TicketEvents.REPLY_MARK)
     }
 
     /**
@@ -230,6 +238,29 @@ class SessionStore(private val claudeHome: File) {
      * feeds the model as a user message although the user never typed it.
      */
     private fun isCompactSummary(obj: JsonObject): Boolean = obj.bool("isCompactSummary") == true
+
+    /** The ids of the `track_ticket` calls in an assistant line of the main conversation. */
+    private fun trackCallIds(obj: JsonObject): List<String> {
+        if (obj.bool("isSidechain") == true) return emptyList()
+        return (obj.obj("message")?.get("content") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .filter { it.str("type") == "tool_use" && it.str("name") == TrackTicketTool.FULL_NAME }
+            .mapNotNull { it.str("id") }
+    }
+
+    /** The texts of the results of [calls] in a user line. */
+    private fun trackReplies(obj: JsonObject, calls: Set<String>): List<String> {
+        if (calls.isEmpty()) return emptyList()
+        return (obj.obj("message")?.get("content") as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+            .filter { it.str("type") == "tool_result" && it.str("tool_use_id") in calls }
+            .mapNotNull { textOf(it["content"]) }
+    }
+
+    /** The rows the `[IDE] Tickets` note in a user line stands for. */
+    private fun noteRows(obj: JsonObject, idPrefix: String): List<ChatItem> {
+        if (obj.bool("isMeta") == true || obj.bool("isSidechain") == true) return emptyList()
+        val text = textOf(obj.obj("message")?.get("content")) ?: return emptyList()
+        return TicketEvents.fromNote(idPrefix, text)
+    }
 
     private fun assistantText(obj: JsonObject): String? {
         if (obj.bool("isSidechain") == true) return null

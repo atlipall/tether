@@ -165,4 +165,28 @@ class TicketBookTest {
         assertNull(TicketBook.fromJson("not json"))
         assertNull(TicketBook.fromJson("""{"version":99,"tickets":[],"chats":{}}"""))
     }
+
+    private fun issue(repo: String, id: String) = Spotted(TicketKey("github", id), "Issue in $repo", "https://github.com/$repo/issues/88", "#88", "open", null)
+
+    @Test fun trackingAnIssueByUrlLeavesTheSameNumberInAnotherRepoAlone() {
+        book.spotted("a", result(issue("c/d", "900")))
+        val out = book.track("a", listOf("https://github.com/a/b/issues/88"), TicketStatus.WORKING, null, null, null, 1)
+        assertEquals(TicketKey("github", "a/b#88"), out.tickets.single().key)
+        assertNull(book.ticket(TicketKey("github", "900"))!!.status)
+    }
+
+    @Test fun anotherReposIssueDoesNotFillABareIssue() {
+        book.track("a", listOf("https://github.com/a/b/issues/88"), TicketStatus.WORKING, null, null, null, 1)
+        book.spotted("a", result(issue("c/d", "900")))
+        val bare = book.ticket(TicketKey("github", "a/b#88"))!!
+        assertNull(bare.title)
+        assertEquals("https://github.com/a/b/issues/88", bare.url)
+        assertEquals("Issue in c/d", book.ticket(TicketKey("github", "900"))!!.title)
+    }
+
+    @Test fun theSameReposIssueStillFillsABareIssue() {
+        book.track("a", listOf("https://github.com/a/b/issues/88"), TicketStatus.WORKING, null, null, null, 1)
+        book.spotted("a", result(issue("a/b", "800")))
+        assertEquals(listOf(TicketKey("github", "800")), book.view("a").tracked.map { it.key })
+    }
 }

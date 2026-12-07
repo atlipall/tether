@@ -156,22 +156,33 @@ class TicketBook {
     }
 
     /**
-     * The record a [bare] ticket made from a url stands for: the one under its own key, else one of the same tracker
-     * with the same display id (this chat's first, then any), else [bare] itself. Lets a url with another slug reach
-     * a ticket a tool result already filled in, instead of making a second record.
+     * The record a [bare] ticket made from a url stands for: the one under its own key, else the same ticket by
+     * [sameDisplayId] (this chat's first, then any), else [bare] itself. Lets a url with another slug reach a ticket a
+     * tool result already filled in, instead of making a second record.
      */
     private fun recordFor(session: String, bare: Ticket): Ticket {
         tickets[bare.key]?.let { return it }
-        fun sameDisplay(t: Ticket) = t.key.tracker == bare.key.tracker && t.displayId.equals(bare.displayId, ignoreCase = true)
+        fun same(t: Ticket) = sameDisplayId(t, bare.key.tracker, bare.displayId, bare.url)
         val mine = chats[session]?.let { it.tracked + it.seen }.orEmpty().mapNotNull(tickets::get)
-        return mine.firstOrNull(::sameDisplay) ?: tickets.values.firstOrNull(::sameDisplay) ?: bare
+        return mine.firstOrNull(::same) ?: tickets.values.firstOrNull(::same) ?: bare
     }
 
-    /** The held record a spotted ticket updates: by key, then url, then a bare record with the same display id. */
+    /** The held record a spotted ticket updates: by key, then url, then a bare record that is the same by [sameDisplayId]. */
     private fun existingFor(s: Spotted): Ticket? =
         tickets[s.key]
             ?: s.url?.let { url -> tickets.values.firstOrNull { it.url == url } }
-            ?: tickets.values.firstOrNull { it.title == null && it.key.tracker == s.key.tracker && it.displayId.equals(s.displayId, ignoreCase = true) }
+            ?: tickets.values.firstOrNull { it.title == null && sameDisplayId(it, s.key.tracker, s.displayId, s.url) }
+
+    /**
+     * Whether [t] is the ticket of [tracker] shown as [displayId] at [url]. A display id like `#88` (a GitHub issue
+     * number) only names a ticket within its repo, so it matches only when both urls name the same issue.
+     */
+    private fun sameDisplayId(t: Ticket, tracker: String, displayId: String, url: String?): Boolean {
+        if (t.key.tracker != tracker || !t.displayId.equals(displayId, ignoreCase = true)) return false
+        if (!displayId.startsWith(REPO_NUMBER_PREFIX)) return true
+        val issue = url?.let(TicketUrls::bare)?.key ?: return false
+        return t.url?.let(TicketUrls::bare)?.key == issue
+    }
 
     /** Writes [s] over [existing] (re-keying a bare record to the tracker's id) and returns the result. */
     private fun merge(existing: Ticket?, s: Spotted): Ticket {
@@ -249,6 +260,8 @@ class TicketBook {
     companion object {
         /** Seen tickets kept per chat. */
         const val MAX_SEEN = 30
+        /** How a display id that is unique only within a repo starts, as GitHub's `#88`. */
+        private const val REPO_NUMBER_PREFIX = "#"
         /** The stored format's version; [fromJson] reads only this one. */
         const val VERSION = 1
 

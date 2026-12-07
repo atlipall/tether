@@ -51,4 +51,17 @@ class TicketStoreTest : BasePlatformTestCase() {
         store.loadState(TicketStore.State().apply { json = "{" })
         assertTrue(store.read { it.view("a").seen.isEmpty() })
     }
+
+    fun testAThrowingListenerDoesNotStopTheOthers() {
+        val later = mutableListOf<TicketStore.Change>()
+        val stopThrowing = store.subscribe { throw IllegalStateException("disposed browser") }
+        val stopLater = store.subscribe { later += it }
+        try {
+            store.spot("a", "mcp__claude_ai_ClickUp__clickup_get_task", task)
+            assertEquals(1, later.size)
+        } finally {
+            stopThrowing()
+            stopLater()
+        }
+    }
 }

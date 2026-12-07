@@ -15,7 +15,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The project's [TicketBook], shared by every chat. Changes run under one lock, in arrival order, so the latest wins.
- * Listeners hear of each change through [deliver] (on the EDT), after the lock is released. Saved in the workspace
+ * Listeners hear of each change through [deliver] (on the EDT), after the lock is released; one that throws is logged
+ * and doesn't stop the others. Saved in the workspace
  * file as the book's JSON; state that doesn't load starts empty, with a warning.
  */
 @Service(Service.Level.PROJECT)
@@ -83,10 +84,16 @@ class TicketStore : PersistentStateComponent<TicketStore.State> {
     /** Moves a chat's tickets from session [from] to [to]; see [TicketBook.moveChat]. */
     fun moveChat(from: String, to: String) = change(null) { it.moveChat(from, to); emptySet() }
 
+    /** Runs [block] under the lock, then tells every listener what it changed; [by] is who changed a status. */
     private fun change(by: String?, block: (TicketBook) -> Set<TicketKey>) {
         val keys = synchronized(lock) { block(book) }
         val change = Change(keys, by)
-        deliver { listeners.forEach { it.changed(change) } }
+        deliver { listeners.forEach { notify(it, change) } }
+    }
+
+    /** Calls [listener] with [change]; a listener that throws is logged, so the ones after it still hear of it. */
+    private fun notify(listener: Listener, change: Change) {
+        runCatching { listener.changed(change) }.onFailure { LOG.warn("A ticket listener failed", it) }
     }
 
     override fun getState(): State = State().apply { json = synchronized(lock) { book.toJson() } }

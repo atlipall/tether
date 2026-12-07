@@ -1,0 +1,261 @@
+package tether.tickets
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+
+/**
+ * Every ticket Tether knows in a project and which chat (by Claude session id) holds which. Holds the rules; not
+ * thread-safe, see [TicketStore]. A ticket is held by a chat as tracked (it has a chip) or seen (it waits in All…);
+ * a record no chat holds is dropped, unless it is the parent of one that is held.
+ */
+class TicketBook {
+    /** One chat's tickets: [tracked] in the order they were tracked, [seen] oldest first. */
+    private class Holding(
+        val tracked: MutableList<TicketKey> = mutableListOf(),
+        val seen: MutableList<TicketKey> = mutableListOf(),
+        var current: TicketKey? = null,
+    )
+
+    /** One chat's tickets as the page shows them: tracked with Done last, then seen. */
+    data class ChatView(val tracked: List<Ticket>, val seen: List<Ticket>, val current: TicketKey?)
+
+    /** What [track] did: the tickets it changed, and the refs it couldn't find. */
+    data class Tracked(val tickets: List<Ticket>, val unknown: List<String>)
+
+    private val tickets = LinkedHashMap<TicketKey, Ticket>()
+    private val chats = LinkedHashMap<String, Holding>()
+
+    fun ticket(key: TicketKey): Ticket? = tickets[key]
+
+    fun view(session: String): ChatView {
+        val holding = chats[session] ?: return ChatView(emptyList(), emptyList(), null)
+        val tracked = holding.tracked.mapNotNull(tickets::get).sortedBy { it.status == TicketStatus.DONE }
+        return ChatView(tracked, holding.seen.mapNotNull(tickets::get), holding.current)
+    }
+
+    /** The sessions holding [key], tracked or seen, in the order they first held anything. */
+    fun holders(key: TicketKey): List<String> = chats.filterValues { key in it.tracked || key in it.seen }.keys.toList()
+
+    fun current(session: String): Ticket? = chats[session]?.current?.let(tickets::get)
+
+    /** Applies one tool result seen in [session]'s chat. Returns the keys whose record or holding changed. */
+    fun spotted(session: String, result: TicketSpotter.Result): Set<TicketKey> {
+        val changed = LinkedHashSet<TicketKey>()
+        val holding = chats.getOrPut(session, ::Holding)
+        val kept = HashSet<TicketKey>()
+        for (s in result.tickets) {
+            val mayAdd = s.key in result.addsSeen
+            val existing = existingFor(s)
+            if (existing == null && !mayAdd) continue
+            val merged = merge(existing, s)
+            if (merged != existing) changed += s.key
+            if (mayAdd) kept += s.key
+            if (mayAdd && s.key !in holding.tracked && s.key !in holding.seen) {
+                holding.seen += s.key
+                changed += s.key
+            }
+        }
+        trimSeen(holding, kept)
+        dropUnheld()
+        return changed
+    }
+
+    /** The ticket [ref] names (a key, url, display id or raw id), first among [session]'s, then anywhere. */
+    fun find(session: String, ref: String): Ticket? {
+        val wanted = ref.trim()
+        val mine = chats[session]?.let { it.tracked + it.seen }.orEmpty().mapNotNull(tickets::get)
+        return match(mine, wanted) ?: match(tickets.values, wanted)
+    }
+
+    /**
+     * Sets [status] (and [step], [pr]) on each ticket [refs] names, tracking it in [session]'s chat. An unknown url
+     * becomes a bare record; an unknown ref without one is listed in [Tracked.unknown]. A single ticket becomes the
+     * chat's current one when [current] is true, or is null and the status is Working; `current = false` clears it.
+     * [current] is ignored for several tickets.
+     */
+    fun track(session: String, refs: List<String>, status: TicketStatus, step: String?, pr: String?, current: Boolean?, now: Long): Tracked {
+        val holding = chats.getOrPut(session, ::Holding)
+        val done = mutableListOf<Ticket>()
+        val unknown = mutableListOf<String>()
+        for (ref in refs) {
+            val found = find(session, ref) ?: TicketUrls.bare(ref)?.let { bare -> tickets[bare.key] ?: bare }
+            if (found == null) {
+                unknown += ref
+                continue
+            }
+            val updated = found.copy(status = status, step = step, pr = pr ?: found.pr, changedAt = now, changedBy = session)
+            tickets[found.key] = updated
+            holding.seen.remove(found.key)
+            if (found.key !in holding.tracked) holding.tracked += found.key
+            done += updated
+        }
+        if (refs.size == 1 && done.size == 1) {
+            val key = done.single().key
+            when (current ?: (status == TicketStatus.WORKING)) {
+                true -> holding.current = key
+                false -> if (current == false && holding.current == key) holding.current = null
+            }
+        }
+        return Tracked(done, unknown)
+    }
+
+    /** The user set [key]'s status from the popover in [session]'s chat; a seen ticket becomes tracked. */
+    fun setStatus(session: String, key: TicketKey, status: TicketStatus, now: Long): Boolean {
+        val ticket = tickets[key] ?: return false
+        val holding = chats[session] ?: return false
+        if (key !in holding.tracked && key !in holding.seen) return false
+        tickets[key] = ticket.copy(status = status, changedAt = now, changedBy = Ticket.USER)
+        if (holding.seen.remove(key)) holding.tracked += key
+        return true
+    }
+
+    /** The user added seen ticket [key] to [session]'s chat; it is Queued unless it already has a status. */
+    fun add(session: String, key: TicketKey): Boolean {
+        val holding = chats[session] ?: return false
+        if (!holding.seen.remove(key)) return false
+        holding.tracked += key
+        tickets[key]?.let { if (it.status == null) tickets[key] = it.copy(status = TicketStatus.QUEUED) }
+        return true
+    }
+
+    /**
+     * Takes [key] out of [session]'s chat one step: a tracked ticket goes back to seen, so All… can add it again; a
+     * seen one is dropped, and its record goes once nothing holds it.
+     */
+    fun remove(session: String, key: TicketKey): Boolean {
+        val holding = chats[session] ?: return false
+        if (holding.current == key) holding.current = null
+        val removed = if (holding.tracked.remove(key)) {
+            holding.seen += key
+            true
+        } else {
+            holding.seen.remove(key)
+        }
+        dropUnheld()
+        return removed
+    }
+
+    /** A chat's session id changed (a forked resume): its tickets follow it. */
+    fun moveChat(from: String, to: String) {
+        val holding = chats.remove(from) ?: return
+        chats[to] = holding
+        tickets.replaceAll { _, t -> if (t.changedBy == from) t.copy(changedBy = to) else t }
+    }
+
+    private fun existingFor(s: Spotted): Ticket? =
+        tickets[s.key]
+            ?: s.url?.let { url -> tickets.values.firstOrNull { it.url == url } }
+            ?: tickets.values.firstOrNull { it.title == null && it.key.tracker == s.key.tracker && it.displayId.equals(s.displayId, ignoreCase = true) }
+
+    /** Writes [s] over [existing] (re-keying a bare record to the tracker's id) and returns the result. */
+    private fun merge(existing: Ticket?, s: Spotted): Ticket {
+        val base = existing ?: Ticket(s.key, null, null, s.displayId)
+        val merged = base.copy(
+            key = s.key, title = s.title, url = s.url ?: base.url, displayId = s.displayId,
+            trackerStatus = s.trackerStatus ?: base.trackerStatus, parent = s.parent ?: base.parent,
+        )
+        if (existing != null && existing.key != s.key) rekey(existing.key, s.key)
+        tickets[s.key] = merged
+        return merged
+    }
+
+    private fun rekey(from: TicketKey, to: TicketKey) {
+        tickets.remove(from)
+        for (holding in chats.values) {
+            holding.tracked.replaceAll { if (it == from) to else it }
+            holding.seen.replaceAll { if (it == from) to else it }
+            if (holding.current == from) holding.current = to
+        }
+    }
+
+    private fun trimSeen(holding: Holding, keep: Set<TicketKey>) {
+        while (holding.seen.size > MAX_SEEN) {
+            val oldest = holding.seen.firstOrNull { it !in keep } ?: return
+            holding.seen.remove(oldest)
+        }
+    }
+
+    private fun dropUnheld() {
+        val held = chats.values.flatMapTo(HashSet()) { it.tracked + it.seen }
+        val parents = held.mapNotNullTo(HashSet()) { tickets[it]?.parent }
+        tickets.keys.retainAll(held + parents)
+        chats.values.removeAll { it.tracked.isEmpty() && it.seen.isEmpty() }
+    }
+
+    private fun match(list: Collection<Ticket>, ref: String): Ticket? =
+        list.firstOrNull { it.key.toString() == ref }
+            ?: list.firstOrNull { it.url == ref }
+            ?: list.firstOrNull { it.displayId.equals(ref, ignoreCase = true) }
+            ?: list.firstOrNull { it.key.id == ref }
+
+    /** The whole book as the JSON [fromJson] reads. */
+    fun toJson(): String = buildJsonObject {
+        put("version", VERSION)
+        putJsonArray("tickets") { tickets.values.forEach { add(ticketJson(it)) } }
+        putJsonObject("chats") {
+            for ((session, h) in chats) putJsonObject(session) {
+                putJsonArray("tracked") { h.tracked.forEach { add(JsonPrimitive(it.toString())) } }
+                putJsonArray("seen") { h.seen.forEach { add(JsonPrimitive(it.toString())) } }
+                h.current?.let { put("current", it.toString()) }
+            }
+        }
+    }.toString()
+
+    private fun ticketJson(t: Ticket) = buildJsonObject {
+        put("key", t.key.toString())
+        t.title?.let { put("title", it) }
+        t.url?.let { put("url", it) }
+        put("displayId", t.displayId)
+        t.status?.let { put("status", it.id) }
+        t.step?.let { put("step", it) }
+        t.trackerStatus?.let { put("trackerStatus", it) }
+        t.pr?.let { put("pr", it) }
+        t.parent?.let { put("parent", it.toString()) }
+        t.changedAt?.let { put("changedAt", it) }
+        t.changedBy?.let { put("changedBy", it) }
+    }
+
+    companion object {
+        /** Seen tickets kept per chat. */
+        const val MAX_SEEN = 30
+        /** The stored format's version; [fromJson] reads only this one. */
+        const val VERSION = 1
+
+        /** The book [text] holds; null when it doesn't parse or has another version. */
+        fun fromJson(text: String): TicketBook? = try {
+            val root = Json.parseToJsonElement(text).jsonObject
+            if (root["version"]?.jsonPrimitive?.longOrNull != VERSION.toLong()) null else read(root)
+        } catch (e: Exception) {
+            null
+        }
+
+        private fun read(root: JsonObject): TicketBook {
+            val book = TicketBook()
+            for (element in root["tickets"]!!.jsonArray) {
+                val o = element.jsonObject
+                fun s(name: String) = (o[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                val key = TicketKey.parse(s("key")!!)!!
+                book.tickets[key] = Ticket(
+                    key, s("title"), s("url"), s("displayId")!!, s("status")?.let(TicketStatus::parse), s("step"),
+                    s("trackerStatus"), s("pr"), s("parent")?.let(TicketKey::parse), (o["changedAt"] as? JsonPrimitive)?.longOrNull, s("changedBy"),
+                )
+            }
+            for ((session, element) in root["chats"]!!.jsonObject) {
+                val o = element.jsonObject
+                fun keys(name: String) = (o[name] as? JsonArray).orEmpty().mapNotNull { TicketKey.parse(it.jsonPrimitive.content) }.filter(book.tickets::containsKey)
+                book.chats[session] = Holding(keys("tracked").toMutableList(), keys("seen").toMutableList(), (o["current"] as? JsonPrimitive)?.content?.let(TicketKey::parse))
+            }
+            return book
+        }
+    }
+}

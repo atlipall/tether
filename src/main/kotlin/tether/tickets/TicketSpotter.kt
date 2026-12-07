@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import com.intellij.openapi.diagnostic.logger
+import java.net.URI
 
 /**
  * Finds tickets in the results of tracker MCP tools. Works from field names any tracker uses, so it needs no setup per
@@ -20,7 +21,8 @@ object TicketSpotter {
     private val ID_FIELDS = listOf("id", "key", "identifier", "number", "custom_id")
     private val DISPLAY_FIELDS = listOf("custom_id", "identifier", "key")
     private val TITLE_FIELDS = listOf("name", "title", "summary")
-    private val URL_FIELDS = listOf("html_url", "url", "permalink", "self")
+    private val URL_FIELDS = listOf("html_url", "url", "permalink")
+    private const val REST_PATH = "/rest/"
     private val CHILD_FIELDS = listOf("subtasks", "children", "sub_issues", "subIssues")
     private val LIST_FIELDS = listOf("tasks", "issues", "items", "nodes")
     private val KNOWN_TRACKERS = listOf("clickup" to "clickup", "linear" to "linear", "jira" to "jira", "atlassian" to "jira", "github" to "github")
@@ -78,11 +80,22 @@ object TicketSpotter {
     private fun ticket(tracker: String, obj: JsonObject, parent: TicketKey?, nested: Boolean): Spotted? {
         val id = ID_FIELDS.firstNotNullOfOrNull { text(obj[it]) } ?: return null
         val title = TITLE_FIELDS.firstNotNullOfOrNull { text(field(obj, it)) } ?: return null
-        val url = URL_FIELDS.firstNotNullOfOrNull { text(obj[it]) }?.takeIf { it.startsWith("http") }
+        val url = URL_FIELDS.firstNotNullOfOrNull { text(obj[it]) }?.takeIf { it.startsWith("http") } ?: browseUrl(obj)
         if (url == null && !nested) return null
         val display = DISPLAY_FIELDS.firstNotNullOfOrNull { text(obj[it]) } ?: text(obj["number"])?.let { "#$it" } ?: id
         val ownParent = parentId(obj)?.let { TicketKey(tracker, it) }
         return Spotted(TicketKey(tracker, id), title, url, display, trackerStatus(obj), parent ?: ownParent)
+    }
+
+    /**
+     * The page a Jira issue opens at, `https://<host>/browse/<key>`, built from its `self` REST url's host and its key;
+     * null when [obj] has no REST `self` url or no key. `self` itself returns JSON, so it is never the ticket's url.
+     */
+    private fun browseUrl(obj: JsonObject): String? {
+        val self = text(obj["self"])?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+        val key = text(obj["key"]) ?: return null
+        if (self.scheme !in setOf("http", "https") || self.rawAuthority == null || REST_PATH !in self.path.orEmpty()) return null
+        return "${self.scheme}://${self.rawAuthority}/browse/$key"
     }
 
     private fun parentId(obj: JsonObject): String? =

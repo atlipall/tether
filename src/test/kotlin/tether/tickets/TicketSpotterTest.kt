@@ -81,10 +81,15 @@ class TicketSpotterTest {
         val r = TicketSpotter.spot("jira", fixture("jira-get-issue.json"))!!
         val (issue, sub) = r.tickets
         assertEquals("PROJ-7", issue.displayId)
+        assertEquals("https://acme.atlassian.net/browse/PROJ-7", issue.url)
         assertEquals("Export fails on empty sheet", issue.title)
         assertEquals("In Review", issue.trackerStatus)
         assertEquals("PROJ-8", sub.displayId)
         assertEquals(issue.key, sub.parent)
+    }
+
+    @Test fun aRestSelfUrlIsNeverTheTicketsUrl() {
+        assertNull(TicketSpotter.spot("jira", """{"id":"1","name":"No key","self":"https://acme.atlassian.net/rest/api/3/issue/1"}"""))
     }
 
     @Test fun githubPrefersTheHtmlUrlAndShowsTheNumber() {

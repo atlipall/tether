@@ -134,7 +134,7 @@ class Chats(private val project: Project) : Disposable {
         val agent = agents.firstOrNull { it.id == requested }
             ?: if (spec.agentId != null) error("Agent ${spec.agentId} is not configured.") else Agent.CLAUDE
         lateinit var chat: Chat
-        val ide = ChatIdeHost(project, projectDir) { chat.cwd }
+        val ide = ChatIdeHost(project, projectDir, cwd = { chat.cwd }, sessionId = { chat.session.sessionId })
         chat = Chat(
             id = ids.incrementAndGet(),
             spec = started,

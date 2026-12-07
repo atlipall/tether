@@ -13,7 +13,7 @@ import java.util.concurrent.Callable
 
 /** The debugger tools in a test IDE, which has no debug sessions or run configurations. */
 class DebuggerToolsTest : BasePlatformTestCase() {
-    private fun host() = project.basePath!!.let { dir -> ChatIdeHost(project, dir) { dir } }
+    private fun host() = project.basePath!!.let { dir -> ChatIdeHost(project, dir, cwd = { dir }) }
 
     private fun call(name: String, args: JsonObject = buildJsonObject {}): ToolOutput {
         val tool = debuggerTools(host()).single { it.name == name }

@@ -28,7 +28,7 @@ class ScratchFileToolTest : BasePlatformTestCase() {
 
     private fun create(name: String, content: String? = null): ToolOutput {
         val dir = project.basePath!!
-        val tool = ScratchFileTool(ChatIdeHost(project, dir) { dir })
+        val tool = ScratchFileTool(ChatIdeHost(project, dir, cwd = { dir }))
         val args = buildJsonObject {
             put("name", JsonPrimitive(name))
             if (content != null) put("content", JsonPrimitive(content))

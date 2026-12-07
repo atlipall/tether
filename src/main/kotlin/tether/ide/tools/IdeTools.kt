@@ -8,9 +8,13 @@ import tether.git.isUnder
 import tether.ide.Mention
 import tether.ide.debugger.debuggerTools
 import tether.session.IdeHost
+import tether.session.Chats
 import tether.settings.TetherSettings
+import tether.tickets.TicketStore
+import tether.tickets.TrackTicketTool
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -23,14 +27,24 @@ internal const val TOOL_TIMEOUT_MS = 30_000L
 private const val AFTER_EDIT_TIMEOUT_MS = 20_000L
 
 /**
- * The IDE tools and edit checks one chat's Claude gets; [cwd] is the chat's current folder. The bug report tool is
- * always lent; the others only while the IDE tools setting is on.
+ * The IDE tools and edit checks one chat's Claude gets; [cwd] is the chat's current folder. The bug report and ticket
+ * tools are always lent; the others only while the IDE tools setting is on. [sessionId] is the chat's Claude session id,
+ * null before it has one.
  */
-class ChatIdeHost(internal val project: Project, private val projectDir: String, internal val cwd: () -> String) : IdeHost {
+class ChatIdeHost(
+    internal val project: Project,
+    private val projectDir: String,
+    internal val cwd: () -> String,
+    internal val sessionId: () -> String? = { null },
+) : IdeHost {
     private val settings get() = TetherSettings.getInstance().state
 
     override val tools: List<McpTool> get() =
-        (if (settings.ideTools) readTools(this) + writeTools(this) + debuggerTools(this) else emptyList()) + BugReportTool(this)
+        (if (settings.ideTools) readTools(this) + writeTools(this) + debuggerTools(this) else emptyList()) + BugReportTool(this) + trackTicket()
+
+    private fun trackTicket() = TrackTicketTool(TicketStore.getInstance(project), sessionId) { session ->
+        project.serviceIfCreated<Chats>()?.all()?.firstOrNull { it.session.sessionId == session }?.title
+    }
 
     override val checksEdits: Boolean get() = settings.checkEdits
 

@@ -2,6 +2,7 @@ package tether.cli
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ClaudeCommandTest {
@@ -9,7 +10,11 @@ class ClaudeCommandTest {
         "/bin/claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json",
         "--include-partial-messages", "--verbose", "--permission-prompt-tool", "stdio",
         "--prompt-suggestions", "true", "--replay-user-messages",
+        "--append-system-prompt", TetherPrompt.TEXT,
     )
+
+    @Test fun theSystemPromptNamesTrackTicket() =
+        assertTrue(TetherPrompt.TEXT.contains("mcp__tether__track_ticket"))
 
     @Test fun newSessionWithoutMode() =
         assertEquals(base, ClaudeCommand.build("/bin/claude", SessionLaunch(null, null, "/p"), emptyList()))

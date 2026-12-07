@@ -69,12 +69,11 @@
   .tchip.more { font-family: var(--font); color: var(--muted); }
 
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: currentColor; }
-  .s-working { color: var(--accent); } .s-working.dot { animation: pulse 1.4s infinite; }
+  .s-working { color: var(--accent); }
   .s-you { color: var(--warn); } .s-review { color: var(--violet); }
   .s-done { color: var(--ok); } .s-blocked { color: var(--danger); } .s-queued { color: var(--muted); }
   .s-queued.dot { background: transparent; border: 1.5px solid currentColor; }
-  @keyframes pulse { 50% { opacity: .35; } }
-  @media (prefers-reduced-motion: reduce) { .dot, .dots span { animation: none !important; } }
+  @media (prefers-reduced-motion: reduce) { .dots span { animation: none !important; } }
 
   /* activity strip (existing) */
   #activity { display: flex; align-items: center; gap: 8px; margin: 0 10px 6px; padding: 5px 8px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 4px; color: var(--muted); flex: none; }
@@ -115,6 +114,15 @@
   .pop .li .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .pop .li .st { font-size: 12px; }
 
+  .tchip.done { opacity: .55; }
+  .pop .group { font-size: 11.5px; color: var(--muted); text-transform: none; font-weight: 600; padding: 4px 4px 2px; }
+  .pop .li.child { padding-left: 18px; }
+  .pop .actions { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 8px; }
+  .pop .actions .r { margin-left: auto; color: var(--muted); font-size: 12px; align-self: center; }
+  .menu-btn { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; }
+  .menu-btn::after { content: ""; border: 4px solid transparent; border-top-color: currentColor; margin-top: 4px; }
+  .parent { color: var(--muted); }
+  .parent b { font-family: var(--mono); font-weight: 500; color: var(--fg); }
   /* ---------- docs below ---------- */
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 10px; }
   .box { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 14px 16px; }
@@ -132,54 +140,50 @@
   <h1>Tether: tickets in a chat</h1>
   <p class="lead">Each chat keeps its own list of tickets. The ticket's state is shared across the project, though: when two chats work on CU-412 and one opens a PR, the other chat's chip, popover and Claude all find out.</p>
 
-  <h2>Two chats working on the same ticket</h2>
+  <h2>1. Working through a ticket's subtickets</h2>
+  <p class="note">Asked to work through CU-400's subtasks, Claude queues all 14 in one <code>track_ticket</code> call. The parent gets no chip. Chips that don't fit fold into All…; Done chips are dimmed and fold first.</p>
   <div class="frames">
-
-    <!-- ================= CHAT A ================= -->
     <div>
-      <p class="caption">Chat A, "Recipe polish": its ticket list, with the CU-412 popover open</p>
+      <p class="caption">Chat A, "Recipe polish": the CU-412 popover</p>
       <div class="tw">
         <div class="tw-title">
           <span class="name">Tether</span>
-          <span class="tab sel"><span class="dot s-working"></span>Recipe polish <span class="tix">CU-413</span></span>
-          <span class="tab">Review fixes <span class="tix">CU-412</span></span>
+          <span class="tab sel"><span class="dot s-working"></span>Recipe polish <span class="tix">· CU-413</span></span>
+          <span class="tab">Review fixes <span class="tix">· CU-412</span></span>
           <span class="tab">+</span>
         </div>
-        <div id="bar">
-          <span>⑂ recipe-polish</span>
-          <span class="push"><span>PR #57</span><span class="ring"></span>38%</span>
-        </div>
-
+        <div id="bar"><span>⑂ recipe-polish</span><span class="push"><span>PR #57</span><span class="ring"></span>38%</span></div>
         <div class="log">
-          <div class="user">Work through the subtasks of the "Recipe page polish" ticket, in order</div>
-          <div class="tool"><div class="tool-row"><span class="tool-name">clickup_get_task</span><span>86c1x2a</span><span class="side">3 subtasks</span></div></div>
-          <div class="tev"><span class="src cu">C</span><span class="what">Picked up</span><b>CU-412, CU-413, CU-414</b><span class="what">from ClickUp</span></div>
-          <div class="reply">Starting with <b>CU-412</b>. The hop table is in <code>app/r/[slug]/hops.tsx</code>…</div>
+          <div class="user">Work through the subtasks of "Recipe page polish", in order</div>
+          <div class="tool"><div class="tool-row"><span class="tool-name">clickup_get_task</span><span>CU-400</span><span class="side">14 subtasks</span></div></div>
+          <div class="tev"><span class="dot s-queued"></span><span class="what">Queued</span><b>14 subtickets</b><span class="what">of</span><b class="tid">CU-400</b><span class="what">Recipe page polish</span></div>
+          <div class="tev"><span class="dot s-working"></span><span class="what">Picked up</span><b class="tid">CU-412</b><span class="what">Show hop schedule grouped by addition</span></div>
+          <div class="reply">The hop table is in <code>app/r/[slug]/hops.tsx</code>…</div>
           <div class="tool"><div class="tool-row"><span class="tool-name">Edit</span><span>hops.tsx</span><span class="side">+42 −9</span></div><div class="tool-row"><span class="tool-name">Bash</span><span>npm test</span><span class="side">42 passed</span></div></div>
-          <div class="tev"><span class="dot s-review"></span><b class="tid">CU-412</b><span class="what">In review · PR #57 · ClickUp set to</span><span class="tracker">In review</span></div>
-          <div class="reply">Now <b>CU-413</b>: the label artwork crops on phones.</div>
+          <div class="tev"><span class="dot s-review"></span><b class="tid">CU-412</b><span class="what">→ In review · PR #57 · ClickUp</span><span class="tracker">In review</span></div>
+          <div class="tev"><span class="dot s-working"></span><span class="what">Picked up</span><b class="tid">CU-413</b><span class="what">Label artwork crops on phones</span></div>
           <div class="tool"><div class="tool-row"><span class="tool-name">Read</span><span>label.tsx</span></div></div>
         </div>
-
-        <!-- popover -->
         <div class="pop" role="dialog" aria-label="Ticket CU-412">
-          <div class="head"><span class="src cu">C</span><span class="id">CU-412</span><button class="link open">Open in ClickUp ↗</button></div>
+          <div class="head"><span class="src cu">C</span><span class="id">CU-412</span></div>
           <div class="title">Show hop schedule grouped by addition</div>
           <dl class="kv">
-            <dt>Status</dt><dd><span class="pill s-review"><span class="dot s-review"></span>In review</span><span class="tracker">ClickUp: In review</span></dd>
-            <dt>Pull request</dt><dd><button class="link">#57</button> · 2 review comments</dd>
-            <dt>Also in</dt><dd class="other"><span class="dot s-working"></span><span class="chatname">Review fixes</span> · worktree <code>cu-412</code> · working</dd>
+            <dt>Part of</dt><dd class="parent"><b>CU-400</b> Recipe page polish</dd>
+            <dt>Status</dt><dd><button class="menu-btn s-review"><span class="dot s-review"></span>In review</button><span class="tracker">ClickUp: In review</span></dd>
+            <dt>Pull request</dt><dd><button class="link">#57</button></dd>
+            <dt>Also in</dt><dd class="other"><span class="dot s-working"></span><button class="link chatname">Review fixes</button> · <code>cu-412</code> · Working</dd>
             <dt>Last change</dt><dd>Review fixes · 2 min ago</dd>
           </dl>
-          <div class="foot"><button class="link">Jump to last mention</button><button class="link">Remove from chat</button><span class="r">Esc</span></div>
+          <div class="actions"><button>Open in Tracker</button><button>Show Last Mention</button><button>Remove from Chat</button></div>
         </div>
-
-        <div id="tickets" aria-label="Tickets">
+        <div id="tickets" role="toolbar" aria-label="Tickets">
           <span class="lbl"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M2 4.5h12v2a1.5 1.5 0 0 0 0 3v2H2v-2a1.5 1.5 0 0 0 0-3z"/></svg></span>
           <button class="tchip" aria-expanded="true"><span class="dot s-review"></span>CU-412</button>
-          <button class="tchip current"><span class="dot s-working"></span>CU-413</button>
+          <button class="tchip current" aria-current="true"><span class="dot s-working"></span>CU-413</button>
           <button class="tchip"><span class="dot s-queued"></span>CU-414</button>
-          <button class="tchip"><span class="dot s-you"></span>GH-88</button>
+          <button class="tchip"><span class="dot s-queued"></span>CU-415</button>
+          <button class="tchip"><span class="dot s-queued"></span>CU-416</button>
+          <button class="tchip more">All… <span style="color:var(--muted)">+9</span></button>
         </div>
         <div id="activity"><span class="dots"><span></span><span></span><span></span></span><span class="label">Running Read…</span><span>4s</span><button class="stop">Stop</button></div>
         <div id="composer">
@@ -188,53 +192,117 @@
         </div>
       </div>
     </div>
-
-    <!-- ================= CHAT B ================= -->
     <div>
-      <p class="caption">Chat B, "Review fixes" (worktree): a sync note, and the full list popover</p>
+      <p class="caption">Chat A: All… lists the parent, its subtickets, and seen tickets</p>
       <div class="tw">
         <div class="tw-title">
           <span class="name">Tether</span>
-          <span class="tab"><span class="dot s-working"></span>Recipe polish <span class="tix">CU-413</span></span>
-          <span class="tab sel">Review fixes <span class="tix">CU-412</span></span>
+          <span class="tab sel"><span class="dot s-working"></span>Recipe polish <span class="tix">· CU-413</span></span>
+          <span class="tab">Review fixes <span class="tix">· CU-412</span></span>
           <span class="tab">+</span>
         </div>
-        <div id="bar">
-          <span>⑂ cu-412</span><span>IDE: main</span>
-          <span class="push"><span class="ring"></span>12%</span>
+        <div id="bar"><span>⑂ recipe-polish</span><span class="push"><span>PR #57</span><span class="ring"></span>38%</span></div>
+        <div class="log">
+          <div class="user">Work through the subtasks of "Recipe page polish", in order</div>
+          <div class="tool"><div class="tool-row"><span class="tool-name">clickup_get_task</span><span>CU-400</span><span class="side">14 subtasks</span></div></div>
+          <div class="tev"><span class="dot s-queued"></span><span class="what">Queued</span><b>14 subtickets</b><span class="what">of</span><b class="tid">CU-400</b><span class="what">Recipe page polish</span></div>
+          <div class="tev"><span class="dot s-working"></span><span class="what">Picked up</span><b class="tid">CU-412</b><span class="what">Show hop schedule grouped by addition</span></div>
+          <div class="reply">The hop table is in <code>app/r/[slug]/hops.tsx</code>…</div>
+          <div class="tool"><div class="tool-row"><span class="tool-name">Edit</span><span>hops.tsx</span><span class="side">+42 −9</span></div><div class="tool-row"><span class="tool-name">Bash</span><span>npm test</span><span class="side">42 passed</span></div></div>
+          <div class="tev"><span class="dot s-review"></span><b class="tid">CU-412</b><span class="what">→ In review · PR #57 · ClickUp</span><span class="tracker">In review</span></div>
+          <div class="tev"><span class="dot s-working"></span><span class="what">Picked up</span><b class="tid">CU-413</b><span class="what">Label artwork crops on phones</span></div>
+          <div class="tool"><div class="tool-row"><span class="tool-name">Read</span><span>label.tsx</span></div></div>
         </div>
+        <div class="pop" role="dialog" aria-label="All tickets in this chat" style="max-height:440px; overflow:auto">
+          <div class="head"><b>Tickets in this chat</b></div>
+          <div class="group">Tracked</div>
+          <div class="list">
+            <div class="li" style="color:var(--muted)"><span></span><span class="id2">CU-400</span><span class="t">Recipe page polish</span><span class="st">2 of 14 started</span></div>
+            <div class="li child"><span class="dot s-review"></span><span class="id2">CU-412</span><span class="t">Show hop schedule grouped by addition</span><span class="st s-review">In review</span></div>
+            <div class="li child"><span class="dot s-working"></span><span class="id2">CU-413</span><span class="t">Label artwork crops on phones</span><span class="st s-working">Working</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-414</span><span class="t">Water profile shows wrong units</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-415</span><span class="t">Scale recipe keeps rounding</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-416</span><span class="t">Print view drops step timers</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-417</span><span class="t">Tag chips overflow on mobile</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-418</span><span class="t">Mash steps lose order on save</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-419</span><span class="t">Empty state copy for no brews</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-420</span><span class="t">Fermentation chart ignores °F</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-421</span><span class="t">Variant switcher loses scroll</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-422</span><span class="t">Link ingredient to supplier</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-423</span><span class="t">Show IBU per addition</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-424</span><span class="t">Recipe slug collisions</span><span class="st s-queued">Queued</span></div>
+            <div class="li child"><span class="dot s-queued"></span><span class="id2">CU-425</span><span class="t">Batch size presets</span><span class="st s-queued">Queued</span></div>
+          </div>
+          <div class="group">Seen</div>
+          <div class="list">
+            <div class="li" style="color:var(--muted)"><span></span><span class="id2">CU-388</span><span class="t">Recipe search ignores tags</span><button class="link">Add</button></div>
+          </div>
+        </div>
+        <div id="tickets" role="toolbar" aria-label="Tickets">
+          <span class="lbl"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M2 4.5h12v2a1.5 1.5 0 0 0 0 3v2H2v-2a1.5 1.5 0 0 0 0-3z"/></svg></span>
+          <button class="tchip"><span class="dot s-review"></span>CU-412</button>
+          <button class="tchip current" aria-current="true"><span class="dot s-working"></span>CU-413</button>
+          <button class="tchip"><span class="dot s-queued"></span>CU-414</button>
+          <button class="tchip"><span class="dot s-queued"></span>CU-415</button>
+          <button class="tchip"><span class="dot s-queued"></span>CU-416</button>
+          <button class="tchip more" aria-expanded="true">All… <span style="color:var(--muted)">+9</span></button>
+        </div>
+        <div id="activity"><span class="dots"><span></span><span></span><span></span></span><span class="label">Running Read…</span><span>4s</span><button class="stop">Stop</button></div>
+        <div id="composer">
+          <div class="input">Message<span class="send"></span></div>
+          <div class="tools"><span>Accept edits</span><span>+</span><span>✦</span><span class="r">Opus 5.5 · high</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
 
+  <h2>2. Another chat on the same ticket</h2>
+  <p class="note">Chat B holds CU-412 too. Here the user set it to Blocked from Chat A's popover: every chat holding it shows a dashed row, and each Claude gets a hidden note on its next message.</p>
+  <div class="frames">
+    <div>
+      <p class="caption">Chat B, "Review fixes" (worktree): status menu in the popover, dashed row from another chat</p>
+      <div class="tw">
+        <div class="tw-title">
+          <span class="name">Tether</span>
+          <span class="tab"><span class="dot s-working"></span>Recipe polish <span class="tix">· CU-413</span></span>
+          <span class="tab sel">Review fixes <span class="tix">· CU-412</span></span>
+          <span class="tab">+</span>
+        </div>
+        <div id="bar"><span>⑂ cu-412</span><span>IDE: main</span><span class="push"><span class="ring"></span>12%</span></div>
         <div class="log">
           <div class="user">Address the review comments on CU-412</div>
           <div class="tool"><div class="tool-row"><span class="tool-name">clickup_get_task</span><span>CU-412</span></div></div>
-          <div class="tev"><span class="src cu">C</span><span class="what">Picked up</span><b>CU-412</b><span class="what">· also open in</span><button class="link">Recipe polish</button></div>
+          <div class="tev"><span class="dot s-working"></span><span class="what">Picked up</span><b class="tid">CU-412</b><span class="what">· also in</span><button class="link">Recipe polish</button></div>
           <div class="tool"><div class="tool-row"><span class="tool-name">Bash</span><span>gh pr view 57 --comments</span><span class="side">2 comments</span></div></div>
           <div class="reply">Both comments are about the empty-state copy. Fixing now.</div>
-          <div class="tev sync"><span class="dot s-done"></span><b class="tid">GH-88</b><span class="what">Done in</span><button class="link">Recipe polish</button><span class="what">· ClickUp</span><span class="tracker">Closed</span></div>
-          <div class="tool"><div class="tool-row"><span class="tool-name">Edit</span><span>hops.tsx</span><span class="side">+3 −3</span></div></div>
+          <div class="tev sync"><span class="dot s-blocked"></span><b class="tid">CU-412</b><span class="what">→ Blocked by</span><b>you</b><span class="what">in</span><button class="link">Recipe polish</button></div>
+          <div class="reply">You've marked CU-412 Blocked. I'll stop here; what's blocking it?</div>
         </div>
-
-        <!-- list popover -->
-        <div class="pop" role="dialog" aria-label="All tickets in this chat" style="bottom:166px">
-          <div class="head"><b>Tickets in this chat</b><span class="id" style="margin-left:auto">2</span></div>
-          <div class="list">
-            <div class="li"><span class="dot s-working"></span><span class="id2">CU-412</span><span class="t">Show hop schedule grouped by addition</span><span class="st s-working">Working</span></div>
-            <div class="li"><span class="dot s-done"></span><span class="id2">GH-88</span><span class="t">Seed script fails without credentials</span><span class="st s-done">Done</span></div>
+        <div class="pop" role="dialog" aria-label="Ticket CU-412">
+          <div class="head"><span class="src cu">C</span><span class="id">CU-412</span></div>
+          <div class="title">Show hop schedule grouped by addition</div>
+          <dl class="kv">
+            <dt>Part of</dt><dd class="parent"><b>CU-400</b> Recipe page polish</dd>
+            <dt>Status</dt><dd><button class="menu-btn s-blocked" aria-expanded="true"><span class="dot s-blocked"></span>Blocked</button><span class="tracker">ClickUp: In review</span></dd>
+            <dt>Also in</dt><dd class="other"><span class="dot s-working"></span><button class="link chatname">Recipe polish</button> · <code>recipe-polish</code></dd>
+            <dt>Last change</dt><dd>You · just now</dd>
+          </dl>
+          <div class="list" role="menu" style="position:absolute; left:112px; top:96px; background:var(--bg); border:1px solid var(--border); border-radius:6px; padding:4px; box-shadow:0 6px 20px rgba(0,0,0,.35); width:150px">
+            <div class="li" style="grid-template-columns:14px 1fr"><span class="dot s-working"></span><span>Working</span></div>
+            <div class="li" style="grid-template-columns:14px 1fr"><span class="dot s-you"></span><span>Needs you</span></div>
+            <div class="li" style="grid-template-columns:14px 1fr"><span class="dot s-review"></span><span>In review</span></div>
+            <div class="li" style="grid-template-columns:14px 1fr; background:var(--code-bg)"><span class="dot s-blocked"></span><span>✓ Blocked</span></div>
+            <div class="li" style="grid-template-columns:14px 1fr"><span class="dot s-queued"></span><span>Queued</span></div>
+            <div class="li" style="grid-template-columns:14px 1fr"><span class="dot s-done"></span><span>Done</span></div>
           </div>
-          <div class="sep"></div>
-          <div class="list">
-            <div class="li" style="color:var(--muted)"><span></span><span class="id2">CU-415</span><span class="t">Recipe search ignores tags</span><button class="link">Add</button></div>
-          </div>
-          <div class="foot"><span style="color:var(--muted)">Seen in a search, not added</span><span class="r">Esc</span></div>
+          <div class="actions"><button>Open in Tracker</button><button>Show Last Mention</button><button>Remove from Chat</button></div>
         </div>
-
-        <div id="tickets" aria-label="Tickets">
+        <div id="tickets" role="toolbar" aria-label="Tickets">
           <span class="lbl"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" d="M2 4.5h12v2a1.5 1.5 0 0 0 0 3v2H2v-2a1.5 1.5 0 0 0 0-3z"/></svg></span>
-          <button class="tchip current" aria-expanded="true"><span class="dot s-working"></span>CU-412</button>
-          <button class="tchip"><span class="dot s-done"></span>GH-88</button>
-          <button class="tchip more">All…</button>
+          <button class="tchip current" aria-current="true" aria-expanded="true"><span class="dot s-blocked"></span>CU-412</button>
+          <button class="tchip done"><span class="dot s-done"></span>GH-88</button>
         </div>
-        <div id="activity"><span class="dots"><span></span><span></span><span></span></span><span class="label">Running Edit…</span><span>1s</span><button class="stop">Stop</button></div>
+        <div id="activity"><span class="dots"><span></span><span></span><span></span></span><span class="label">Thinking…</span><span>2s</span><button class="stop">Stop</button></div>
         <div id="composer">
           <div class="input">Message<span class="send"></span></div>
           <div class="tools"><span>Accept edits</span><span>+</span><span>✦</span><span class="r">Opus 5.5 · high</span></div>
@@ -251,7 +319,7 @@
         <li><b>Ticket strip</b> directly above the working strip (<code>#activity</code>), always visible when the chat has tickets, even when idle. Chips are monospace ids with a status dot. The current one has an accent border. Overflow folds into <b>All…</b>.</li>
         <li><b>Click a chip</b> to open the ticket popover: both statuses, PR, the other chats on it, and when it last changed and where. <b>All…</b> lists every ticket in the chat, plus tickets seen in a search but not added.</li>
         <li><b>Event rows</b> in the log mark pick-ups and status changes. A dashed row is a change made in <i>another</i> chat; clicking the chat name switches to that tab.</li>
-        <li><b>Tool-window tabs</b> show the current ticket id after the chat name.</li>
+        <li><b>Tool-window tabs</b> show the current ticket id after the chat name: "Recipe polish · CU-413".</li>
       </ul>
     </div>
     <div class="box">

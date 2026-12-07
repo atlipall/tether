@@ -86,6 +86,8 @@
 
   /** The header says nothing else; the strip above the input shows the turn. */
   const STATUS = { DEAD: 'Stopped' };
+  /** Tether's tool for tracking tickets: its rows are hidden, since its reply comes back as a `ticket` item. */
+  const TRACK_TICKET = 'mcp__tether__track_ticket';
   const TOOL_STATUS = { running: 'running', awaiting_permission: 'needs permission', done: 'done', error: 'failed', denied: 'denied' };
   const PATH_RE = /^[\w@.\/~-]*[\w-]\.[A-Za-z0-9]{1,10}(?:(?::|#L)\d+(?:[:-]\d+)?)?$/;
   const MAX_PRE = 6000;
@@ -200,6 +202,7 @@
           replaying = true;
           try { msg.items.forEach(upsert); } finally { replaying = false; }
           showTasks();
+          tickets.close(false);
           break;
         case 'items': msg.items.forEach(upsert); break;
         case 'item': upsert(msg.item); break;
@@ -229,6 +232,7 @@
         case 'queue': setQueue(msg.items); break;
         case 'processes': setProcesses(msg.processes); break;
         case 'remote': setRemote(msg); break;
+        case 'tickets': tickets.update(msg); break;
       }
     }
   };
@@ -347,6 +351,7 @@
       case 'assistant': renderAssistant(el, item); break;
       case 'tool': if (isAgentCall(item)) renderAgent(el, item, pinned); else renderTool(el, item); break;
       case 'result': renderResult(el, item); break;
+      case 'ticket': tickets.renderEvent(el, item); break;
       case 'notice': el.className = 'msg notice' + (item.isError ? ' error' : ''); el.append(withLinks(item.text)); break;
     }
     ownDetails(el).forEach((d, i) => { if (open[i] !== undefined) d.open = open[i]; });
@@ -906,6 +911,7 @@
   }
 
   function renderTool(el, t) {
+    if (t.name === TRACK_TICKET) { el.hidden = true; return; }
     el.className = 'msg tool status-' + t.status;
     if (!(t.question && t.question.questions) && t.status !== 'awaiting_permission') { el.classList.add('compact'); renderToolRow(el, t); return; }
     el.classList.remove('compact');
@@ -2173,6 +2179,7 @@
   modelBtn.addEventListener('click', openModelDialog);
   modelDialog.addEventListener('click', closeOnBackdropClick);
   attachBtn.addEventListener('click', () => send({ type: 'pickFiles' }));
+  const tickets = window.Tickets.install(document.getElementById('tickets'), document.getElementById('ticket-popover'), { h, send });
   const skills = window.Skills.install(skillsBtn, document.getElementById('skills-popover'), {
     h,
     send,

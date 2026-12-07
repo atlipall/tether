@@ -15,5 +15,6 @@ object WebAssets {
         .replace("/*INLINE:text-keys.js*/", script("text-keys.js"))
         .replace("/*INLINE:completion.js*/", script("completion.js"))
         .replace("/*INLINE:skills.js*/", script("skills.js"))
+        .replace("/*INLINE:tickets.js*/", script("tickets.js"))
         .replace("/*INLINE:chat.js*/", script("chat.js"))
 }

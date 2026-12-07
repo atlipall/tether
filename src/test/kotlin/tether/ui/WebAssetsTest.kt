@@ -13,6 +13,7 @@ class WebAssetsTest {
         assertTrue(page.contains("DOMPurify"))
         assertTrue(page.contains("marked"))
         assertTrue(page.contains("window.TextKeys ="))
+        assertTrue(page.contains("window.Tickets ="))
         val template = WebAssetsTest::class.java.getResource("/webview/index.html")!!.readText()
         assertTrue(Regex("</script").findAll(page).count() == Regex("</script").findAll(template).count())
     }

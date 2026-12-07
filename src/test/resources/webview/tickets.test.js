@@ -1,0 +1,154 @@
+window.runTicketsTests = function () {
+  const results = [];
+  const assert = (condition, message) => { if (!condition) throw new Error(message); };
+  const test = (name, run) => { try { run(); results.push({ name, passed: true }); } catch (error) { results.push({ name, passed: false, error: error.message }); } };
+  const receive = (m) => window.chat.receive(m);
+  const strip = () => document.getElementById('tickets');
+  const popover = () => document.getElementById('ticket-popover');
+  const chips = () => [...strip().querySelectorAll('.tchip:not(.more)')];
+  const more = () => strip().querySelector('.tchip.more');
+  const key = (target, k) => target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+  const t = (id, extra) => Object.assign({ key: 'clickup:' + id, displayId: id, title: 'T ' + id, url: 'https://x/' + id, status: 'queued', statusLabel: 'Queued', alsoIn: [] }, extra || {});
+  window.__sent.length = 0;
+  receive({ type: 'reset', items: [] });
+
+  test('the strip is hidden with no tickets', () => {
+    receive({ type: 'tickets', tracked: [], seen: [] });
+    assert(strip().hidden, 'strip must be hidden');
+    assert(getComputedStyle(strip()).display === 'none', 'a hidden strip takes no room');
+  });
+
+  test('a parent whose subtickets are tracked gets no chip', () => {
+    receive({ type: 'tickets', current: 'clickup:CU-501', tracked: [t('CU-400'), t('CU-501', { parent: 'clickup:CU-400', parentDisplayId: 'CU-400', status: 'working', statusLabel: 'Working' }), t('CU-502', { parent: 'clickup:CU-400' })], seen: [] });
+    assert(!strip().hidden, 'strip must show');
+    assert(chips().map((c) => c.textContent).join() === 'CU-501,CU-502', 'chips: ' + chips().map((c) => c.textContent).join());
+    assert(chips()[0].getAttribute('aria-current') === 'true', 'current chip is marked');
+    assert(chips()[0].getAttribute('aria-label') === 'CU-501, Working', 'label carries the status');
+  });
+
+  test('Tab enters the strip once and the arrows move between chips', () => {
+    assert(chips()[0].tabIndex === 0 && chips()[1].tabIndex === -1, 'only the current chip is in the tab order');
+    chips()[0].focus();
+    key(chips()[0], 'ArrowRight');
+    assert(document.activeElement === chips()[1], 'Right moves to the next chip');
+    assert(chips()[1].tabIndex === 0 && chips()[0].tabIndex === -1, 'the focused chip takes the tab stop');
+    key(chips()[1], 'Home');
+    assert(document.activeElement === chips()[0], 'Home moves to the first chip');
+  });
+
+  test('a chip opens its popover and Escape returns focus', () => {
+    chips()[0].click();
+    assert(!popover().hidden, 'popover must open');
+    assert(chips()[0].getAttribute('aria-expanded') === 'true', 'the chip says its popover is open');
+    assert(popover().textContent.includes('Open in Tracker'), 'has Open in Tracker');
+    assert(popover().textContent.includes('Part of') && popover().textContent.includes('CU-400'), 'names the parent');
+    key(popover(), 'Escape');
+    assert(popover().hidden, 'Escape closes');
+    assert(getComputedStyle(popover()).display === 'none', 'a closed popover takes no room');
+    assert(document.activeElement === chips()[0], 'focus back on the chip');
+  });
+
+  test('the status menu sends the new status', () => {
+    chips()[0].click();
+    const select = popover().querySelector('select');
+    assert(document.activeElement === select, 'the first control takes focus');
+    select.value = 'blocked';
+    select.dispatchEvent(new Event('change'));
+    const sent = window.__sent.filter((m) => m.type === 'ticketStatus').pop();
+    assert(sent && sent.key === 'clickup:CU-501' && sent.status === 'blocked', 'sent ' + JSON.stringify(sent));
+    key(popover(), 'Escape');
+  });
+
+  test('Open in Tracker and Remove from Chat send the ticket', () => {
+    chips()[1].click();
+    popover().querySelector('[data-act="open"]').click();
+    assert(window.__sent.some((m) => m.type === 'openUrl' && m.url === 'https://x/CU-502'), 'openUrl sent');
+    popover().querySelector('[data-act="remove"]').click();
+    assert(window.__sent.some((m) => m.type === 'ticketRemove' && m.key === 'clickup:CU-502'), 'ticketRemove sent');
+    assert(popover().hidden, 'Remove closes the popover');
+  });
+
+  test('a snapshot without the open ticket closes its popover', () => {
+    chips()[1].click();
+    receive({ type: 'tickets', tracked: [t('CU-1')], seen: [] });
+    assert(popover().hidden, 'the popover closes');
+    assert(more().hidden, 'All… stays hidden with nothing seen or folded');
+  });
+
+  test('All… lists seen tickets with Add', () => {
+    receive({ type: 'tickets', tracked: [t('CU-1')], seen: [t('CU-9', { status: undefined, statusLabel: undefined })] });
+    assert(!more().hidden, 'All… shows with seen tickets');
+    more().click();
+    const add = popover().querySelector('[data-add="clickup:CU-9"]');
+    assert(add, 'Add button for the seen ticket');
+    add.click();
+    assert(window.__sent.some((m) => m.type === 'ticketAdd' && m.key === 'clickup:CU-9'), 'ticketAdd sent');
+    key(popover(), 'Escape');
+  });
+
+  test('All… groups subtickets under their parent', () => {
+    strip().style.width = '60px';
+    receive({ type: 'tickets', tracked: [t('CU-501', { parent: 'clickup:CU-400' }), t('CU-400'), t('CU-502', { parent: 'clickup:CU-400' })], seen: [] });
+    more().click();
+    const rows = [...popover().querySelectorAll('.row')].map((r) => r.querySelector('code').textContent + (r.classList.contains('child') ? '>' : ''));
+    assert(rows.join() === 'CU-400,CU-501>,CU-502>', 'rows: ' + rows.join());
+    key(popover(), 'Escape');
+    strip().style.width = '';
+  });
+
+  test('subtickets of an untracked parent sit under its name in All…', () => {
+    const sub = (id) => t(id, { parent: 'clickup:CU-400', parentDisplayId: 'CU-400', parentTitle: 'Epic' });
+    strip().style.width = '60px';
+    receive({ type: 'tickets', tracked: [t('CU-7'), sub('CU-501'), sub('CU-502')], seen: [] });
+    more().click();
+    const rows = [...popover().querySelectorAll('.row')].map((r) => r.querySelector('code').textContent + (r.classList.contains('child') ? '>' : ''));
+    assert(rows.join() === 'CU-7,CU-400,CU-501>,CU-502>', 'rows: ' + rows.join());
+    key(popover(), 'Escape');
+    strip().style.width = '';
+  });
+
+  test('chips that do not fit fold into All…, Done first', () => {
+    strip().style.width = '260px';
+    receive({ type: 'tickets', tracked: [t('CU-11'), t('CU-12'), t('CU-13'), t('CU-14'), t('CU-15', { status: 'done', statusLabel: 'Done' })], seen: [] });
+    const hidden = chips().filter((c) => c.hidden).map((c) => c.textContent);
+    strip().style.width = '';
+    assert(hidden.length > 0, 'some chips fold');
+    assert(hidden[0] === 'CU-15' || hidden.includes('CU-15'), 'the Done chip folds first: ' + hidden.join());
+    assert(!more().hidden && more().textContent === 'All… +' + hidden.length, 'All… counts them: ' + more().textContent);
+  });
+
+  test('ticket rows render, dashed for other chats', () => {
+    receive({ type: 'items', items: [
+      { id: 'e1', kind: 'ticket', tickets: ['CU-1'], status: 'Working', source: 'own' },
+      { id: 'e2', kind: 'ticket', tickets: ['CU-1'], status: 'In review', pr: '#57', source: 'other', chat: 'Review fixes' },
+    ] });
+    const rows = [...document.querySelectorAll('#log-content .ticket-event')];
+    assert(rows.length === 2, 'two rows');
+    assert(rows[1].classList.contains('elsewhere'), 'other chat row is dashed');
+    window.__sent.length = 0;
+    receive({ type: 'item', item: { id: 'e2', kind: 'ticket', tickets: ['CU-1'], status: 'In review', pr: '#57', source: 'other', chat: 'Review fixes' } });
+    rows[1].querySelector('button[data-chat]').click();
+    assert(window.__sent.filter((m) => m.type === 'switchChat' && m.name === 'Review fixes').length === 1, 'switchChat sent once: ' + JSON.stringify(window.__sent));
+  });
+
+  test('a change to many subtickets is counted', () => {
+    receive({ type: 'item', item: { id: 'e3', kind: 'ticket', tickets: ['A-1', 'A-2', 'A-3', 'A-4'], status: 'Queued', parent: 'A-0', source: 'own' } });
+    const row = [...document.querySelectorAll('#log-content .ticket-event')].pop();
+    assert(row.textContent.includes('4 subtickets') && row.textContent.includes('of A-0'), 'row: ' + row.textContent);
+  });
+
+  test('track_ticket tool rows are hidden', () => {
+    receive({ type: 'item', item: { id: 'tt', kind: 'tool', name: 'mcp__tether__track_ticket', input: {}, status: 'done' } });
+    const el = [...document.querySelectorAll('#log-content > *')].pop();
+    assert(el.hidden, 'the tool row must be hidden');
+  });
+
+  test('a reset closes the popover', () => {
+    receive({ type: 'tickets', tracked: [t('CU-1')], seen: [] });
+    chips()[0].click();
+    receive({ type: 'reset', items: [] });
+    assert(popover().hidden, 'the popover closes on reset');
+  });
+
+  return results;
+};

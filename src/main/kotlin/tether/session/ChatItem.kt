@@ -87,6 +87,24 @@ sealed interface ChatItem {
         val problem: TurnProblem? = null,
     ) : ChatItem
     data class Notice(override val id: String, val text: String, val isError: Boolean) : ChatItem
+
+    /**
+     * A ticket change shown as a row in the log: [tickets] (display ids) set to [status] (a label). [source] says
+     * who made it: this chat's Claude, the user in a popover, or another chat named [chat]. [parent] is the display id
+     * of the parent when the tickets are its subtickets.
+     */
+    data class TicketEvent(
+        override val id: String,
+        val tickets: List<String>,
+        val status: String,
+        val pr: String? = null,
+        val parent: String? = null,
+        val source: Source,
+        val chat: String? = null,
+    ) : ChatItem {
+        /** Who made the change a [TicketEvent] shows. */
+        enum class Source { OWN, USER, OTHER }
+    }
 }
 
 fun ChatItem.toJson(): JsonObject = buildJsonObject {
@@ -147,6 +165,15 @@ fun ChatItem.toJson(): JsonObject = buildJsonObject {
             })
         }
         is ChatItem.Notice -> { put("kind", "notice"); put("text", item.text); put("isError", item.isError) }
+        is ChatItem.TicketEvent -> {
+            put("kind", "ticket")
+            put("tickets", JsonArray(item.tickets.map(::JsonPrimitive)))
+            put("status", item.status)
+            item.pr?.let { put("pr", it) }
+            item.parent?.let { put("parent", it) }
+            put("source", item.source.name.lowercase())
+            item.chat?.let { put("chat", it) }
+        }
     }
 }
 

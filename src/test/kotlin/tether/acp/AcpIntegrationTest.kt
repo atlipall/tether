@@ -53,6 +53,7 @@ class AcpIntegrationTest {
                     is ChatItem.ToolCall -> "tool:${it.name}:${it.status}"
                     is ChatItem.TurnResult -> "result"
                     is ChatItem.Notice -> "notice:${it.text}"
+                    is ChatItem.TicketEvent -> "ticket"
                 }
             },
         )

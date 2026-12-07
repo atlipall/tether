@@ -36,6 +36,24 @@ window.runTicketsTests = function () {
     assert(document.activeElement === chips()[0], 'Home moves to the first chip');
   });
 
+  test('the close button closes a ticket popover and returns focus to its chip', () => {
+    chips()[0].click();
+    const close = popover().querySelector('button[aria-label="Close"]');
+    assert(close, 'the popover has a Close button');
+    assert(document.activeElement !== close, 'opening focuses the content, not Close');
+    close.click();
+    assert(popover().hidden, 'Close closes the popover');
+    assert(document.activeElement === chips()[0], 'focus back on the chip');
+  });
+
+  test('the close button closes All…', () => {
+    strip().querySelector('.tchip.more').click();
+    const close = popover().querySelector('button[aria-label="Close"]');
+    assert(close, 'All… has a Close button');
+    close.click();
+    assert(popover().hidden, 'Close closes All…');
+  });
+
   test('a chip opens its popover and Escape returns focus', () => {
     chips()[0].click();
     assert(!popover().hidden, 'popover must open');

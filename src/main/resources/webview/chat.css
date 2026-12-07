@@ -335,7 +335,10 @@ img.md-img { display: block; max-width: 100%; max-height: 400px; margin: 4px 0; 
 .ts-queued, .ts-none { color: var(--muted); }
 .ts-queued.tdot, .ts-none.tdot { background: transparent; border: 1.5px solid currentColor; }
 .ticket-popover { position: absolute; left: 10px; right: 10px; z-index: 5; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.3); padding: 12px; display: grid; gap: 8px; max-height: 60vh; overflow: auto; }
-.ticket-popover .head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ticket-popover .head { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding-right: 22px; }
+.ticket-popover .popover-close { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; color: var(--muted); }
+.ticket-popover .popover-close:hover { background: var(--code-bg); color: var(--fg); }
+.ticket-popover .popover-close .glyph { width: 14px; height: 14px; }
 .ticket-popover .head code { color: var(--muted); flex: none; }
 .ticket-popover dl { display: grid; grid-template-columns: 92px 1fr; gap: 5px 10px; margin: 0; align-items: baseline; }
 .ticket-popover dt { color: var(--muted); }

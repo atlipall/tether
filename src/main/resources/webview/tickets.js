@@ -161,6 +161,15 @@ window.Tickets = (function () {
       return /^https?:\/\//i.test(pr) ? h('a', { class: 'url', href: pr, title: pr }, pr) : pr;
     }
 
+    /**
+     * The popover's Close button. It comes last in the popover so opening it focuses the content first; CSS places it
+     * at the top right, where IntelliJ popups put theirs.
+     */
+    function closeButton() {
+      return h('button', { class: 'link popover-close', 'data-act': 'close', 'aria-label': 'Close', title: 'Close (Esc)' },
+        h('span', { class: 'glyph glyph-close', 'aria-hidden': 'true' }));
+    }
+
     /** Fills the popover with ticket [t]'s details and actions. */
     function renderTicket(t) {
       popover.setAttribute('aria-label', 'Ticket ' + t.displayId);
@@ -176,7 +185,7 @@ window.Tickets = (function () {
       const actions = h('div', { class: 'actions' });
       if (t.url) actions.append(h('button', { 'data-act': 'open' }, 'Open in Tracker'));
       actions.append(h('button', { 'data-act': 'mention' }, 'Show Last Mention'), h('button', { 'data-act': 'remove' }, 'Remove from Chat'));
-      popover.replaceChildren(h('div', { class: 'head' }, h('code', {}, t.displayId), h('strong', {}, t.title || '')), h('dl', {}, ...rows), actions);
+      popover.replaceChildren(h('div', { class: 'head' }, h('code', {}, t.displayId), h('strong', {}, t.title || '')), h('dl', {}, ...rows), actions, closeButton());
       popover.dataset.key = t.key;
     }
 
@@ -217,7 +226,7 @@ window.Tickets = (function () {
     function renderAll() {
       popover.setAttribute('aria-label', 'All tickets in this chat');
       const seen = state.seen.length ? [h('div', { class: 'group' }, 'Seen'), ...state.seen.map((t) => listRow(t, false))] : [];
-      popover.replaceChildren(h('strong', {}, 'Tickets in this chat'), h('div', { class: 'group' }, 'Tracked'), ...trackedRows(), ...seen);
+      popover.replaceChildren(h('div', { class: 'head' }, h('strong', {}, 'Tickets in this chat')), h('div', { class: 'group' }, 'Tracked'), ...trackedRows(), ...seen, closeButton());
       delete popover.dataset.key;
     }
 
@@ -259,7 +268,8 @@ window.Tickets = (function () {
       const target = e.target.closest('button');
       if (!target) return;
       const t = popover.dataset.key && find(popover.dataset.key);
-      if (target.dataset.add) send({ type: 'ticketAdd', key: target.dataset.add });
+      if (target.dataset.act === 'close') close(true);
+      else if (target.dataset.add) send({ type: 'ticketAdd', key: target.dataset.add });
       else if (target.dataset.chat) send({ type: 'switchChat', name: target.dataset.chat });
       else if (t && target.dataset.act === 'open') send({ type: 'openUrl', url: t.url });
       else if (t && target.dataset.act === 'mention') { close(false); showLastMention(t.displayId); }

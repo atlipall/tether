@@ -55,6 +55,16 @@ class TicketBookTest {
         assertEquals(TicketKey("linear", "uuid-1"), view.current)
     }
 
+    @Test fun aKnownTicketIsTrackedByAUrlWithAnotherSlug() {
+        book.spotted("a", result(Spotted(TicketKey("linear", "uuid-1"), "Real title", "https://linear.app/acme/issue/ENG-1/x", "ENG-1", "Todo", null)))
+        val out = book.track("a", listOf("https://linear.app/acme/issue/ENG-1"), TicketStatus.WORKING, null, null, null, 1)
+        assertEquals(TicketKey("linear", "uuid-1"), out.tickets.single().key)
+        val view = book.view("a")
+        assertEquals(listOf(TicketKey("linear", "uuid-1")), view.tracked.map { it.key })
+        assertEquals("Real title", view.tracked.single().title)
+        assertTrue(view.seen.isEmpty())
+    }
+
     @Test fun aBareRecordAlsoMatchesByDisplayId() {
         book.track("a", listOf("https://linear.app/acme/issue/ENG-2/slug"), TicketStatus.QUEUED, null, null, null, 1)
         book.spotted("a", result(Spotted(TicketKey("linear", "uuid-2"), "T", "https://linear.app/acme/issue/ENG-2/other-slug", "ENG-2", null, null)))

@@ -35,8 +35,10 @@ class TicketBook {
     private val tickets = LinkedHashMap<TicketKey, Ticket>()
     private val chats = LinkedHashMap<String, Holding>()
 
+    /** The record for [key], whichever chat holds it; null when none does. */
     fun ticket(key: TicketKey): Ticket? = tickets[key]
 
+    /** [session]'s tickets as the page shows them; empty for a chat that holds none. */
     fun view(session: String): ChatView {
         val holding = chats[session] ?: return ChatView(emptyList(), emptyList(), null)
         val tracked = holding.tracked.mapNotNull(tickets::get).sortedBy { it.status == TicketStatus.DONE }
@@ -46,6 +48,7 @@ class TicketBook {
     /** The sessions holding [key], tracked or seen, in the order they first held anything. */
     fun holders(key: TicketKey): List<String> = chats.filterValues { key in it.tracked || key in it.seen }.keys.toList()
 
+    /** The ticket [session]'s chat is working on, if it has one. */
     fun current(session: String): Ticket? = chats[session]?.current?.let(tickets::get)
 
     /** Applies one tool result seen in [session]'s chat. Returns the keys whose record or holding changed. */
@@ -88,7 +91,7 @@ class TicketBook {
         val done = mutableListOf<Ticket>()
         val unknown = mutableListOf<String>()
         for (ref in refs) {
-            val found = find(session, ref) ?: TicketUrls.bare(ref)?.let { bare -> tickets[bare.key] ?: bare }
+            val found = find(session, ref) ?: TicketUrls.bare(ref)?.let { bare -> recordFor(session, bare) }
             if (found == null) {
                 unknown += ref
                 continue
@@ -152,6 +155,19 @@ class TicketBook {
         tickets.replaceAll { _, t -> if (t.changedBy == from) t.copy(changedBy = to) else t }
     }
 
+    /**
+     * The record a [bare] ticket made from a url stands for: the one under its own key, else one of the same tracker
+     * with the same display id (this chat's first, then any), else [bare] itself. Lets a url with another slug reach
+     * a ticket a tool result already filled in, instead of making a second record.
+     */
+    private fun recordFor(session: String, bare: Ticket): Ticket {
+        tickets[bare.key]?.let { return it }
+        fun sameDisplay(t: Ticket) = t.key.tracker == bare.key.tracker && t.displayId.equals(bare.displayId, ignoreCase = true)
+        val mine = chats[session]?.let { it.tracked + it.seen }.orEmpty().mapNotNull(tickets::get)
+        return mine.firstOrNull(::sameDisplay) ?: tickets.values.firstOrNull(::sameDisplay) ?: bare
+    }
+
+    /** The held record a spotted ticket updates: by key, then url, then a bare record with the same display id. */
     private fun existingFor(s: Spotted): Ticket? =
         tickets[s.key]
             ?: s.url?.let { url -> tickets.values.firstOrNull { it.url == url } }
@@ -169,6 +185,7 @@ class TicketBook {
         return merged
     }
 
+    /** Moves every holding of [from] to [to], for a bare record that a tool result gave the tracker's own id. */
     private fun rekey(from: TicketKey, to: TicketKey) {
         tickets.remove(from)
         for (holding in chats.values) {
@@ -178,6 +195,7 @@ class TicketBook {
         }
     }
 
+    /** Drops [holding]'s oldest seen tickets beyond [MAX_SEEN], never those in [keep] (the current result's). */
     private fun trimSeen(holding: Holding, keep: Set<TicketKey>) {
         while (holding.seen.size > MAX_SEEN) {
             val oldest = holding.seen.firstOrNull { it !in keep } ?: return
@@ -185,6 +203,7 @@ class TicketBook {
         }
     }
 
+    /** Forgets records no chat holds (a parent of a held one stays) and chats that hold nothing. */
     private fun dropUnheld() {
         val held = chats.values.flatMapTo(HashSet()) { it.tracked + it.seen }
         val parents = held.mapNotNullTo(HashSet()) { tickets[it]?.parent }
@@ -192,6 +211,7 @@ class TicketBook {
         chats.values.removeAll { it.tracked.isEmpty() && it.seen.isEmpty() }
     }
 
+    /** The ticket in [list] that [ref] names, trying key, url, display id then raw id in that order. */
     private fun match(list: Collection<Ticket>, ref: String): Ticket? =
         list.firstOrNull { it.key.toString() == ref }
             ?: list.firstOrNull { it.url == ref }
@@ -211,6 +231,7 @@ class TicketBook {
         }
     }.toString()
 
+    /** One ticket as the JSON object [read] takes back; unset fields are left out. */
     private fun ticketJson(t: Ticket) = buildJsonObject {
         put("key", t.key.toString())
         t.title?.let { put("title", it) }
@@ -239,6 +260,7 @@ class TicketBook {
             null
         }
 
+        /** The book [root] describes; throws on a malformed one, which [fromJson] turns into null. */
         private fun read(root: JsonObject): TicketBook {
             val book = TicketBook()
             for (element in root["tickets"]!!.jsonArray) {

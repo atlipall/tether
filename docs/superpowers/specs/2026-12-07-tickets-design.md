@@ -52,7 +52,7 @@ An in-process tool alongside `diagnostics` and `fixes`. No permission prompt: it
   - Not found, with a url: creates a bare record. Tracker from the host (`app.clickup.com` → clickup, `linear.app` → linear, `*.atlassian.net` → jira, `github.com` → github, else the host); id from the url path. Later tool results fill it in.
   - Not found, without a url: an error naming the ticket: "Tether doesn't know CU-999 yet. Pass the ticket's url, or fetch it with the tracker's tools first." With an array, the known tickets are still tracked and the reply lists the unknown ones.
 - **Reply** names other chats holding the ticket ("also in 'Review fixes', Working").
-- **Description** says when to call it: on starting a ticket, opening a PR, stopping with a question, getting blocked, or finishing; and, when asked to work through a ticket's subtickets, to track all the subtickets as Queued in one call and not track the parent. Tether has no system prompt, so the description carries all of this.
+- **Description** says when to call it: on starting a ticket, opening a PR, stopping with a question, getting blocked, or finishing; and, when asked to work through a ticket's subtickets, to track all the subtickets as Queued in one call and not track the parent. Because Claude Code may hold MCP tool descriptions back until Claude searches for a tool, Tether also appends one line to Claude's system prompt (`--append-system-prompt`, `cli/TetherPrompt.kt`) naming `mcp__tether__track_ticket` and when to call it.
 - Claude gets no remove action; it reports Done.
 
 ### `TicketNotes`

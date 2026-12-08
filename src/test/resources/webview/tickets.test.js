@@ -273,7 +273,7 @@ window.runTicketsTests = function () {
   test('a snapshot with cards on shows cards, and All… lists cards with Add for seen tickets', () => {
     receive({ type: 'tickets', cards: true, tracked: [t('CU-1', { status: 'blocked', statusLabel: 'Blocked' }), t('CU-2', { title: null })], seen: [t('CU-9', { status: null, statusLabel: null })] });
     assert(chips().every((c) => c.classList.contains('tcard')), 'every chip is a card');
-    assert(chips()[1].querySelector('.title.untitled').textContent === 'No title yet', 'an untitled ticket says so');
+    assert(chips()[1].querySelector('.l1').textContent === 'CU-2' && chips()[1].querySelector('.l1.untitled'), 'an untitled ticket shows its id alone');
     strip().style.width = Math.round(2.5 * chips()[0].offsetWidth) + 'px';
     try {
       receive({ type: 'tickets', cards: true, tracked: [1, 2, 3, 4, 5].map((n) => t('CU-' + n)), seen: [] });
@@ -287,7 +287,7 @@ window.runTicketsTests = function () {
     more().click();
     assert(popover().classList.contains('detailed'), 'All… lists cards');
     assert(popover().querySelectorAll('.card').length === 3, 'one card per ticket');
-    assert(popover().querySelector('.card .pill.ts-blocked').textContent === 'Blocked', 'a tracked card shows its status');
+    assert(popover().querySelector('.card .st').textContent === 'Blocked', 'a tracked card shows its status');
     assert(popover().querySelector('.card [data-add="clickup:CU-9"]'), 'a seen card offers Add');
     key(popover(), 'Escape');
     chips()[0].click();
@@ -310,7 +310,7 @@ window.runTicketsTests = function () {
     receive({ type: 'tickets', tracked: [], seen: [] });
   });
 
-  test('show_tickets draws cards in groups; Add to list asks the IDE and the card follows the snapshot', () => {
+  test('show_tickets draws cards in groups; Add to List asks the IDE and the card follows the snapshot', () => {
     const shown = (id, extra) => Object.assign({ id, title: 'Shown ' + id, url: 'https://linear.app/t/issue/' + id + '/x', status: 'Todo' }, extra || {});
     const input = { tracker: 'Linear', groups: [{ heading: 'Next up', tickets: [shown('ENG-1'), shown('ENG-2', { assignee: 'Ann' })] }, { heading: 'Done', tickets: [shown('ENG-3')] }] };
     receive({ type: 'tickets', enabled: false });
@@ -336,20 +336,20 @@ window.runTicketsTests = function () {
     cards()[0].querySelector('[data-add-shown]').focus();
     cards()[0].querySelector('[data-add-shown]').click();
     const added = window.__sent.find((m) => m.type === 'ticketAddShown');
-    assert(added && added.tracker === 'Linear' && added.ticket.id === 'ENG-1' && added.ticket.title === 'Shown ENG-1', 'Add to list sends the ticket: ' + JSON.stringify(window.__sent));
-    assert(!window.__sent.some((m) => m.type === 'openUrl'), 'Add to list does not open the ticket');
+    assert(added && added.tracker === 'Linear' && added.ticket.id === 'ENG-1' && added.ticket.title === 'Shown ENG-1', 'Add to List sends the ticket: ' + JSON.stringify(window.__sent));
+    assert(!window.__sent.some((m) => m.type === 'openUrl'), 'Add to List does not open the ticket');
     const pressed = cards()[0].querySelector('[data-add-shown]');
-    assert(pressed.disabled && pressed.textContent === 'Added', 'Add to list stays pressed until the snapshot comes');
+    assert(pressed.disabled && pressed.textContent === 'Added', 'Add to List stays pressed until the snapshot comes');
     receive({ type: 'tickets', tracked: [t('ENG-1', { key: 'linear:ENG-1', tracker: 'linear', url: input.groups[0].tickets[0].url })], seen: [] });
-    assert(!cards()[0].querySelector('[data-add-shown]'), 'a tracked ticket has no Add to list');
+    assert(!cards()[0].querySelector('[data-add-shown]'), 'a tracked ticket has no Add to List');
     assert(cards()[0].classList.contains('tracked') && cards()[0].querySelector('.meta .st').textContent === 'Queued', 'it shows its Tether status');
-    assert(document.activeElement === cards()[0].querySelector('a.title'), 'focus moves from the gone Add to list to the same card\'s title');
+    assert(document.activeElement === cards()[0].querySelector('a.title'), 'focus moves from the gone Add to List to the same card\'s title');
     receive({ type: 'tickets', enabled: false });
-    assert(getComputedStyle(cards()[1].querySelector('[data-add-shown]')).display === 'none', 'Add to list hides while tickets are off');
+    assert(getComputedStyle(cards()[1].querySelector('[data-add-shown]')).display === 'none', 'Add to List hides while tickets are off');
     receive({ type: 'tickets', tracked: [], seen: [] });
   });
 
-  test('a shown #N matches a tracked issue by url only, and without a url has no Add to list', () => {
+  test('a shown #N matches a tracked issue by url only, and without a url has no Add to List', () => {
     receive({ type: 'tickets', tracked: [t('#4', { key: 'github:a/b#4', tracker: 'github', url: 'https://github.com/a/b/issues/4' })], seen: [] });
     const input = { tracker: 'GitHub', tickets: [{ id: '#4', title: 'Other repo', url: 'https://github.com/c/d/issues/4' }, { id: '#4', title: 'Same repo', url: 'https://github.com/a/b/issues/4' }, { id: '#5', title: 'No url' }] };
     receive({ type: 'item', item: { id: 'st-gh', kind: 'tool', name: 'mcp__tether__show_tickets', input, status: 'done' } });
@@ -357,6 +357,22 @@ window.runTicketsTests = function () {
     assert(!cards[0].classList.contains('tracked') && cards[1].classList.contains('tracked'), 'only the same repo\'s issue is tracked');
     assert(!cards[2].querySelector('[data-add-shown]'), 'an issue number without a url can\'t be added');
     receive({ type: 'tickets', tracked: [], seen: [] });
+  });
+
+  test('a ticket shows its subagents and what the other chats on it are doing', () => {
+    const agents = [{ name: 'Build the form', kind: 'Explore', state: 'running', lastTool: 'Edit' }, { name: 'Review it', state: 'done', chat: 'Review fixes' }];
+    const alsoIn = [{ chat: 'Review fixes', folder: 'tether', current: true, activity: 'needs_you' }];
+    receive({ type: 'tickets', cards: true, tracked: [t('CU-7', { status: 'working', statusLabel: 'Working', agents, alsoIn })], seen: [] });
+    assert(chips()[0].querySelector('.meta').textContent.includes('1 agent running'), 'the strip card counts the running agents: ' + chips()[0].querySelector('.meta').textContent);
+    chips()[0].click();
+    const rows = [...popover().querySelectorAll('.worker')].map((r) => r.textContent);
+    assert(rows[0] === 'Build the formRunning · Explore · Edit', 'a running agent shows its state, type and tool: ' + rows[0]);
+    assert(rows[1] === 'Review itDone · in Review fixes', 'another chat\'s agent names its chat: ' + rows[1]);
+    assert(rows[2] === 'Review fixesNeeds you · tether · current ticket', 'another chat shows what it is doing: ' + rows[2]);
+    window.__sent.length = 0;
+    popover().querySelector('.worker .meta button[data-chat]').click();
+    assert(window.__sent.some((m) => m.type === 'switchChat' && m.name === 'Review fixes'), 'the chat name switches to it');
+    receive({ type: 'tickets', cards: false, tracked: [], seen: [] });
   });
 
   test('a show_tickets call that failed or lists nothing is a plain tool row', () => {

@@ -9,7 +9,13 @@ import kotlinx.serialization.json.put
 
 enum class ToolStatus { RUNNING, AWAITING_PERMISSION, DONE, ERROR, DENIED }
 
-enum class AgentState { RUNNING, DONE, FAILED }
+/** Where a subagent stands, as the CLI's task events tell it. */
+enum class AgentState {
+    RUNNING, DONE, FAILED;
+
+    /** How the page spells it. */
+    val id: String get() = name.lowercase()
+}
 
 /** What the CLI's task events told about the subagent an Agent call started. */
 data class AgentInfo(
@@ -141,7 +147,7 @@ fun ChatItem.toJson(): JsonObject = buildJsonObject {
                     put("subagentType", a.subagentType)
                     put("background", a.background)
                     put("prompt", a.prompt)
-                    put("state", a.state.name.lowercase())
+                    put("state", a.state.id)
                     put("toolUses", a.toolUses)
                     put("durationMs", a.durationMs)
                     put("lastTool", a.lastTool)

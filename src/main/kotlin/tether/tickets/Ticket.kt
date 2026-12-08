@@ -41,10 +41,14 @@ data class Spotted(
     val parent: TicketKey?,
 )
 
+/** A subagent Claude handed a ticket to: the Agent call named [name] (its description) in the chat with [session]. */
+data class AgentLink(val session: String, val name: String)
+
 /**
  * What Tether knows of a ticket. [title] is null for a bare record made from a url that no tool result has filled in
  * yet. [status], [step] and [pr] are Tether's, set by `track_ticket` or the popover; [trackerStatus] is the tracker's,
  * from tool results. [changedAt] and [changedBy] record the last status change: a Claude session id or [USER].
+ * [agents] are the subagents Claude said work on it, oldest first.
  */
 data class Ticket(
     val key: TicketKey,
@@ -58,6 +62,7 @@ data class Ticket(
     val parent: TicketKey? = null,
     val changedAt: Long? = null,
     val changedBy: String? = null,
+    val agents: List<AgentLink> = emptyList(),
 ) {
     companion object {
         /** [changedBy] for a change the user made in the popover. */

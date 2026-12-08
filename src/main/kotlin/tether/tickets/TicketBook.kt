@@ -1,7 +1,9 @@
 package tether.tickets
 
+import tether.cli.str
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -45,6 +47,26 @@ class TicketBook {
         return ChatView(tracked, holding.seen.mapNotNull(tickets::get), holding.current)
     }
 
+    /**
+     * Whether a card shows what [session]'s chat is doing: it tracks a ticket another chat also holds, or its
+     * subagents work on one.
+     */
+    fun involves(session: String): Boolean =
+        chats[session]?.tracked.orEmpty().any { holders(it).size > 1 } || tickets.values.any { t -> t.agents.any { it.session == session } }
+
+    /** The records of [tracker] that have a url but no title yet. */
+    fun untitled(tracker: String): List<Ticket> = tickets.values.filter { it.key.tracker == tracker && it.title == null && it.url != null }
+
+    /**
+     * Gives [key]'s record the [title] it lacks, and [trackerStatus] when given; a record that has a title keeps it.
+     * Returns whether the record changed.
+     */
+    fun fillIn(key: TicketKey, title: String, trackerStatus: String?): Boolean {
+        val t = tickets[key]?.takeIf { it.title == null } ?: return false
+        tickets[key] = t.copy(title = title, trackerStatus = trackerStatus ?: t.trackerStatus)
+        return true
+    }
+
     /** The sessions holding [key], tracked or seen, in the order they first held anything. */
     fun holders(key: TicketKey): List<String> = chats.filterValues { key in it.tracked || key in it.seen }.keys.toList()
 
@@ -81,7 +103,7 @@ class TicketBook {
     fun show(session: String, shown: List<Spotted>): Set<TicketKey> = showResolved(session, shown.map(::resolve))
 
     /**
-     * The user pressed Add to list on [shown] in [session]'s chat: it is shown as by [show], then tracked there, Queued
+     * The user pressed Add to List on [shown] in [session]'s chat: it is shown as by [show], then tracked there, Queued
      * unless it already has a status. Returns the added ticket.
      */
     fun addShown(session: String, shown: Spotted, now: Long): Ticket {
@@ -122,11 +144,12 @@ class TicketBook {
      * chat's current one when [current] is true, or is null and the status is Working; `current = false` clears it.
      * [current] is ignored for several tickets. Setting Done on the chat's current ticket clears current. [titles] gives
      * a ticket's title by its ref, for one no tool result has titled (a GitHub issue read with `gh`); a tracker's own
-     * title is kept.
+     * title is kept. [agent] names the subagent (its Agent call's description) [session]'s Claude handed the tickets to;
+     * each ticket keeps the last [MAX_AGENTS] it was given.
      */
     fun track(
         session: String, refs: List<String>, status: TicketStatus, step: String?, pr: String?, current: Boolean?, now: Long,
-        titles: Map<String, String> = emptyMap(),
+        titles: Map<String, String> = emptyMap(), agent: String? = null,
     ): Tracked {
         val holding = chats.getOrPut(session, ::Holding)
         val done = mutableListOf<Ticket>()
@@ -138,7 +161,8 @@ class TicketBook {
                 continue
             }
             val title = found.title ?: titles[ref]
-            val updated = found.copy(title = title, status = status, step = step, pr = pr ?: found.pr, changedAt = now, changedBy = session)
+            val agents = agent?.let { withAgent(found.agents, AgentLink(session, it)) } ?: found.agents
+            val updated = found.copy(title = title, status = status, step = step, pr = pr ?: found.pr, changedAt = now, changedBy = session, agents = agents)
             tickets[found.key] = updated
             hold(holding, found.key)
             done += updated
@@ -153,6 +177,9 @@ class TicketBook {
         if (status == TicketStatus.DONE) finish(holding, done.map { it.key })
         return Tracked(done, unknown)
     }
+
+    /** [agents] with [link] last, once, keeping the last [MAX_AGENTS]. */
+    private fun withAgent(agents: List<AgentLink>, link: AgentLink): List<AgentLink> = (agents - link + link).takeLast(MAX_AGENTS)
 
     /** A finished ticket is no longer [holding]'s current one: clears it when it is among [keys]. */
     private fun finish(holding: Holding, keys: Collection<TicketKey>) {
@@ -203,7 +230,9 @@ class TicketBook {
     fun moveChat(from: String, to: String) {
         val holding = chats.remove(from) ?: return
         chats[to] = holding
-        tickets.replaceAll { _, t -> if (t.changedBy == from) t.copy(changedBy = to) else t }
+        tickets.replaceAll { _, t ->
+            t.copy(changedBy = if (t.changedBy == from) to else t.changedBy, agents = t.agents.map { if (it.session == from) it.copy(session = to) else it })
+        }
     }
 
     /**
@@ -315,11 +344,14 @@ class TicketBook {
         t.parent?.let { put("parent", it.toString()) }
         t.changedAt?.let { put("changedAt", it) }
         t.changedBy?.let { put("changedBy", it) }
+        if (t.agents.isNotEmpty()) putJsonArray("agents") { t.agents.forEach { a -> add(buildJsonObject { put("session", a.session); put("name", a.name) }) } }
     }
 
     companion object {
         /** Seen tickets kept per chat. */
         const val MAX_SEEN = 30
+        /** Subagents kept per ticket. */
+        const val MAX_AGENTS = 8
         /** How a display id that is unique only within a repo starts, as GitHub's `#88`. */
         private const val REPO_NUMBER_PREFIX = "#"
         /** The stored format's version; [fromJson] reads only this one. */
@@ -333,6 +365,12 @@ class TicketBook {
             null
         }
 
+        /** The agent links a stored ticket's `agents` array holds; entries without a session or name are skipped. */
+        private fun agents(value: JsonElement?): List<AgentLink> = (value as? JsonArray).orEmpty().mapNotNull { element ->
+            val o = element as? JsonObject ?: return@mapNotNull null
+            AgentLink(o.str("session") ?: return@mapNotNull null, o.str("name") ?: return@mapNotNull null)
+        }
+
         /** The book [root] describes; throws on a malformed one, which [fromJson] turns into null. */
         private fun read(root: JsonObject): TicketBook {
             val book = TicketBook()
@@ -343,6 +381,7 @@ class TicketBook {
                 book.tickets[key] = Ticket(
                     key, s("title"), s("url"), s("displayId")!!, s("status")?.let(TicketStatus::parse), s("step"),
                     s("trackerStatus"), s("pr"), s("parent")?.let(TicketKey::parse), (o["changedAt"] as? JsonPrimitive)?.longOrNull, s("changedBy"),
+                    agents(o["agents"]),
                 )
             }
             for ((session, element) in root["chats"]!!.jsonObject) {

@@ -48,7 +48,7 @@ Reads the results of tools named `mcp__*`, excluding `mcp__tether__*`.
 
 An in-process tool alongside `diagnostics` and `fixes`. No permission prompt: it changes only Tether's own state.
 
-- **Input:** `ticket` (a url or the id as the tracker shows it, or `{ticket, title}` to give its title too, or an array of them), `status`, `step?`, `pr?`, `current?`. With an array, the status, step and PR apply to every ticket. `current` defaults to true when a single ticket is set to Working, and is ignored for an array.
+- **Input:** `ticket` (a url or the id as the tracker shows it, or `{ticket, title}` to give its title too, or an array of them), `status`, `step?`, `pr?`, `agent?`, `current?`. `agent` is the description of the Agent call Claude handed the ticket to; the ticket keeps the last eight it was given (`Ticket.agents`, stored with the chat's session id). With an array, the status, step and PR apply to every ticket. `current` defaults to true when a single ticket is set to Working, and is ignored for an array.
 - **Lookup**, for each ticket: by key, then url, then display id (case-insensitive), first among this chat's seen tickets, then the whole store.
   - Not found, with a url: creates a bare record. Tracker from the host (`app.clickup.com` → clickup, `linear.app` → linear, `*.atlassian.net` → jira, `github.com` → github, else the host); id from the url path. Later tool results fill it in. A title given with the ticket names a record that has none, such as a GitHub issue read with `gh`; a tracker's own title is never replaced.
   - Not found, without a url: an error naming the ticket: "Tether doesn't know CU-999 yet. Pass the ticket's url, or fetch it with the tracker's tools first." With an array, the known tickets are still tracked and the reply lists the unknown ones.
@@ -61,9 +61,9 @@ An in-process tool alongside `diagnostics` and `fixes`. No permission prompt: it
 Claude shows a list of tickets (search results, a backlog, a sprint) as cards in its reply instead of a markdown list. No permission prompt: it changes only Tether's own state. The system prompt line names it too.
 
 - **Input:** `tracker` (its name as Claude writes it: Linear, ClickUp…), and `groups` (`{heading?, tickets}`) or a flat `tickets`. Each ticket has `id` (as the tracker shows it) and `title`, and optionally `url`, `status` (the tracker's) and `assignee`. Entries without an id or title are skipped; none left is an error.
-- **Store:** each ticket becomes a seen ticket in the chat, reachable from All… even before the chat tracks anything, as a tracker result would make it. It is keyed by its url as `track_ticket` keys a bare url, or else by the tracker (a known one by its own name, any other by its letters and digits) and the id. A record Tether already has, found by url or by tracker and display id, takes the given title and tracker status instead. A `#88` id without a url names an issue only within its repo, so it is drawn but not stored and has no Add to list. Showing tickets that change nothing tells no chat.
-- **Page:** the tool row is drawn from the call's input as a grid of cards under each heading with a count, so a transcript reload draws it too. A card shows a dot, the id and title (two lines at most), the tracker's status and assignee, and **Add to list**. A card whose ticket the chat tracks (by url, else by display id) shows its Tether status in its colour in place of Add to list and an accent border; the cards follow every snapshot. The title, or a click anywhere else on the card, opens its url. A failed call, or one listing nothing, stays a plain tool row. Add to list hides while tickets are off.
-- **Add to list:** sends `ticketAddShown {tracker, ticket}`. The IDE tracks the ticket in the chat as Queued, by the user (a ticket that already has a status keeps it), then sends Claude "I added ENG-7 (title) to this chat's tickets. Assign it to me in Linear, and don't start on it until I ask.", queued behind a turn in progress. The button reads Added until the snapshot shows the ticket tracked.
+- **Store:** each ticket becomes a seen ticket in the chat, reachable from All… even before the chat tracks anything, as a tracker result would make it. It is keyed by its url as `track_ticket` keys a bare url, or else by the tracker (a known one by its own name, any other by its letters and digits) and the id. A record Tether already has, found by url or by tracker and display id, takes the given title and tracker status instead. A `#88` id without a url names an issue only within its repo, so it is drawn but not stored and has no Add to List. Showing tickets that change nothing tells no chat.
+- **Page:** the tool row is drawn from the call's input as a grid of cards under each heading with a count, so a transcript reload draws it too. A card shows the id and title (two lines at most), the tracker's status and assignee, and **Add to List** (a 22px target). It has no dot until the chat tracks the ticket, so the hollow Queued ring never also means not in this chat. A card whose ticket the chat tracks (by url, else by display id) shows its Tether status in its colour in place of Add to List and an accent border; the cards follow every snapshot. The title, or a click anywhere else on the card, opens its url. A failed call, or one listing nothing, stays a plain tool row. Add to List hides while tickets are off.
+- **Add to List:** sends `ticketAddShown {tracker, ticket}`. The IDE tracks the ticket in the chat as Queued, by the user (a ticket that already has a status keeps it), then sends Claude "I added ENG-7 (title) to this chat's tickets. Assign it to me in Linear, and don't start on it until I ask.", queued behind a turn in progress. The button reads Added until the snapshot shows the ticket tracked.
 
 ### `TicketNotes`
 
@@ -84,10 +84,10 @@ Not covered for now. ACP tool updates carry a display title rather than an `mcp_
 - `<div id="tickets" role="toolbar" aria-label="Tickets">` directly above `#activity` in `index.html`. Visible while idle; hidden when the chat tracks nothing, except that All… stays on its own while seen tickets are left once the strip has shown chips (so a removed last ticket can be added back) or the chat has shown a `show_tickets` list (so its tickets can be added from All…).
 - Each chip is a `<button>`: monospace display id plus a status dot. The current ticket has an accent border and `aria-current="true"`. The accessible name and tooltip carry the status ("CU-412, Working: writing tests"), so colour is never the only signal.
 - The Working dot does not pulse; the activity strip below already animates while Claude works.
-- Chips are in tracked order, with Done chips moved to the end and dimmed. There's no timer that drops Done tickets; removing stays the user's call.
+- Chips are in tracked order, with Done chips moved to the end. A Done ticket's dot is a check, so Done doesn't rest on colour; nothing is dimmed, so its text keeps full contrast. There's no timer that drops Done tickets; removing stays the user's call.
 - Overflow is measured by the page against the strip's width. Chips that don't fit fold into **All…**, Done chips first.
 - A parent whose subtickets this chat tracks is not shown in the strip; the popover and All… show it.
-- **Cards.** A view button after All… (`aria-pressed`, "Show ticket details" / "Show compact chips") switches the strip to cards: each 155–215px wide and three lines tall, with the dot, id and title (or "No title yet"), Claude's step, then the status in its colour followed by the pull request, the tracker's status, when it last changed and the other chats holding it. All… and the view button stack at the right. All… then lists the tickets as cards too, up to 560px wide, each with a status pill (Add for seen tickets) and who made the last change. The choice is the `ticketCards` setting, the same for every chat: the page sends `ticketView`, the IDE saves it and redraws the strip of every chat in every open project, and each `tickets` snapshot carries it as `cards`.
+- **Cards.** A view button after All… (`aria-pressed`, "Show ticket details" / "Show compact chips") switches the strip to cards: each 155–215px wide and three lines tall, with the dot, id and title (the id alone, in the title's weight, while it has none), Claude's step, then on the bottom line the status followed by the subagents at work, the pull request and the other chats holding it. The bottom line sits at the card's foot whether or not there is a step. All… and the view button sit side by side at the right. All… then lists the tickets as cards too, up to 560px wide, each with its status at the right (Add for seen tickets), and adds the tracker's status and who made the last change when. The choice is the `ticketCards` setting, the same for every chat: the page sends `ticketView`, the IDE saves it and redraws the strip of every chat in every open project, and each `tickets` snapshot carries it as `cards`.
 
 ### Popover
 
@@ -98,6 +98,14 @@ Modelled on the skills popover: a non-modal `role="dialog"` anchored to its chip
 - Actions: **Open in Tracker**, **Show Last Mention**, **Remove from Chat**. Remove has no confirmation: it only drops the ticket from this chat, and All… can add it back.
 - **All…** opens the same popover with the chat's tickets in two groups, Tracked and Seen; subtickets are grouped under their parent. Each seen row has an **Add** button.
 
+### Untitled GitHub issues
+
+A GitHub issue tracked by url alone has no title until a tool result or `track_ticket` gives one. `IssueTitles` asks the GitHub CLI (`gh issue view <url> --json title,state`) for each such issue once per IDE session, off the EDT, and fills in its title and tracker status. It runs after every store change once a chat is open, while tickets are on. Until then a card shows the issue's id alone, in the title's weight.
+
+### Who works on a ticket
+
+The popover lists, under **Agents**, the subagents Claude handed the ticket to: each one's state as a coloured dot and its label (Starting until the CLI reports on it, then Running, Done or Stopped), its name, its subagent type, the tool it is using while it runs, and the chat it runs in when that is another one. Under **Also in**, each other chat holding the ticket shows what it is doing (Working, Needs you or Idle), its folder and whether the ticket is its current one; a chat's name switches to it. The popover widens past its usual width to keep its action buttons on one line when a larger IDE font makes them wider. A strip card counts the subagents at work ("2 agents running"). `TicketHub.agents` finds each link's Agent call by its description in the linked chat (`Chat.agentCall`, an index kept as items arrive), outside the store's lock. A link whose chat is closed is left out, and so is one whose chat has no such call (as after a reload, which restores no tool calls) unless that chat is busy. A chat whose tickets another chat also holds, or whose subagents work on a ticket, redraws every chat's tickets when it turns busy or idle, starts waiting for the user, or a subagent changes state or tool (`Chat.watchWork`); a burst of these redraws once, on the EDT.
+
 ### Keyboard and focus
 
 - Roving tabindex: Tab enters the strip once; Left/Right, Home, End move between chips.
@@ -105,7 +113,7 @@ Modelled on the skills popover: a non-modal `role="dialog"` anchored to its chip
 
 ### Colour
 
-Status colours come from the IDE theme the page already receives (`theme` message), so light, dark and high-contrast themes all work. The tracker status uses the existing grey tag style.
+Status colours come from the IDE theme the page already receives (`theme` message), so light, dark and high-contrast themes all work. On cards a status is its coloured dot plus its label in the normal text colour: the theme's status colours don't reach 4.5:1 for small text in every theme, so colour stays on the dot. The tracker status uses the existing grey tag style.
 
 ### Bridge messages (`ui/ChatBridge.kt`)
 
@@ -144,5 +152,5 @@ JUnit, next to the existing tests under `src/test/kotlin/tether/`.
 - **Store:** two chats sharing a record and both notified; removing deletes an unheld record; the seen cap, keeping the current result; moving a chat to a new session id; save/load round-trip; bad state loading empty.
 - **`TicketNotes`:** own changes not reported; other chats' changes reported; popover changes reported to every chat; collapse to latest.
 - **`track_ticket`:** lookup order; bare record from a url; error without a url; array input with some unknown; `current` defaults; "also in" wording.
-- **`show_tickets`:** shown tickets become seen; an existing record is updated, not doubled; Add to list tracks as Queued by the user and keeps an existing status; flat lists and tracker names; errors.
+- **`show_tickets`:** shown tickets become seen; an existing record is updated, not doubled; Add to List tracks as Queued by the user and keeps an existing status; flat lists and tracker names; errors.
 - **Transcript reload:** `track_ticket` rows and `[IDE] Tickets:` notes come back as event rows.

@@ -96,4 +96,31 @@ class TicketHubTest : BasePlatformTestCase() {
         store.setStatus("sa2", TicketKey("clickup", "t1"), TicketStatus.BLOCKED)
         assertEquals(TicketEvents.NOTE_HEADER + "\n- CU-1: Blocked, set by the user", hub.note(a))
     }
+
+    fun testATicketsSubagentShowsItsStateAndItsChangesRedrawTheTickets() {
+        val a = started("sa")
+        val b = started("sb")
+        store.spot("sa", "mcp__claude_ai_ClickUp__clickup_get_task", task)
+        store.track("sa", listOf("CU-1"), TicketStatus.WORKING, null, null, null, agent = "Build the form")
+        val ticket = { store.read { it.view("sa").tracked.single() } }
+        assertEquals("an idle chat without the call, as after a reload, shows none", emptyList<TicketMessages.AgentView>(), hub.agents(ticket(), "sa"))
+        val refreshes = mutableListOf<TicketStore.Change>()
+        store.subscribe { if (it.keys.isEmpty()) refreshes += it }
+        a.send("go")
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(listOf(TicketMessages.AgentView("Build the form", null, TicketMessages.AgentView.State.STARTING, null, null)), hub.agents(ticket(), "sa"))
+        assertEquals("turning busy redraws the tickets", 1, refreshes.size)
+        refreshes.clear()
+        val conn = connections[0]
+        conn.emit(Fx.toolUse("m1", "t1", "Agent", """{"description":"Build the form","subagent_type":"general-purpose","prompt":"Do it"}"""))
+        conn.emit(Fx.taskStarted("t1", false, "Do it"))
+        conn.emit(Fx.taskProgress("t1", 2, 900, "Edit"))
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals("a burst of work changes redraws the tickets once", 1, refreshes.size)
+        val running = TicketMessages.AgentView("Build the form", "general-purpose", TicketMessages.AgentView.State.RUNNING, "Edit", null)
+        assertEquals(listOf(running), hub.agents(ticket(), "sa"))
+        assertEquals(listOf(running.copy(chat = a.title)), hub.agents(ticket(), "sb"))
+        assertEquals(TicketMessages.Activity.WORKING, hub.activity(a))
+        assertEquals(TicketMessages.Activity.IDLE, hub.activity(b))
+    }
 }

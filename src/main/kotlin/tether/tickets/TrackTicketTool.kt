@@ -35,11 +35,12 @@ class TrackTicketTool(
         When asked to work through a ticket's subtickets, track all the subtickets as Queued in one call (an array) and don't track the parent.
         It never changes the tracker; update the tracker's own status with its tools as usual.
         Give a ticket's title ({"ticket": url, "title": ...}) when you read it without a tracker MCP tool, as with `gh issue view`, so its chip can show it.
+        When you hand a ticket to a subagent, pass `agent` with the description you gave its Agent call, so the ticket shows who works on it.
     """.trimIndent()
 
     /**
      * The arguments: `ticket` (one ref or an array; each a string, or an object with `ticket` and `title`), `status`,
-     * and optional `step`, `pr` and `current`.
+     * and optional `step`, `pr`, `agent` and `current`.
      */
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
@@ -58,6 +59,7 @@ class TrackTicketTool(
             }
             putJsonObject("step") { put("type", "string"); put("description", "One line on what you're doing now.") }
             putJsonObject("pr") { put("type", "string"); put("description", "The pull request, as #57 or its url.") }
+            putJsonObject("agent") { put("type", "string"); put("description", "The description of the Agent call you handed the ticket to, when a subagent works on it.") }
             putJsonObject("current") { put("type", "boolean"); put("description", "Make it the chat's current ticket. Defaults to true for Working; ignored for an array.") }
         }
         putJsonArray("required") { add(JsonPrimitive("ticket")); add(JsonPrimitive("status")) }
@@ -71,7 +73,7 @@ class TrackTicketTool(
         val titles = given.mapNotNull { g -> g.title?.let { g.ref to it } }.toMap()
         val status = args.str("status")?.let(TicketStatus::parse)
             ?: return ToolOutput("Give status: one of ${TicketStatus.entries.joinToString { it.label }}.", isError = true)
-        val out = store.track(session, refs, status, args.optionalString("step"), args.optionalString("pr"), args.bool("current"), titles)
+        val out = store.track(session, refs, status, args.optionalString("step"), args.optionalString("pr"), args.bool("current"), titles, args.optionalString("agent"))
         val (parent, alsoIn) = store.read { book ->
             val parents = out.tickets.map { it.parent }.distinct()
             val parentDisplay = parents.singleOrNull()?.let { book.ticket(it)?.displayId ?: it.id }.takeIf { refs.size > 1 }

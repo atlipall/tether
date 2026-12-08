@@ -558,7 +558,7 @@ class ChatBridge(
     }
 
     /**
-     * The user pressed Add to list on a card `show_tickets` drew: tracks the ticket as Queued in this chat and asks Claude to
+     * The user pressed Add to List on a card `show_tickets` drew: tracks the ticket as Queued in this chat and asks Claude to
      * assign it to the user, queued behind any turn in progress. Ignored while tickets are off or before the chat has a
      * session.
      */
@@ -588,18 +588,22 @@ class ChatBridge(
         ticketsSession = session
         if (!TicketHub.enabled()) return post(TicketMessages.off().toString())
         val hub = TicketHub.getInstance(project)
-        val json = TicketStore.getInstance(project).read { book ->
+        val store = TicketStore.getInstance(project)
+        val shown = store.read { book -> book.view(session).let { it.tracked + it.seen } }
+        val agents = shown.associate { it.key to hub.agents(it, session) }
+        val json = store.read { book ->
             TicketMessages.snapshot(
                 book.view(session),
                 parentOf = book::ticket,
                 others = { key ->
                     book.holders(key).filter { it != session }.mapNotNull { other ->
-                        hub.chatFor(other)?.let { TicketMessages.Other(it.title, File(it.cwd).name, book.current(other)?.key == key) }
+                        hub.chatFor(other)?.let { TicketMessages.Other(it.title, File(it.cwd).name, book.current(other)?.key == key, hub.activity(it)) }
                     }
                 },
                 lastBy = hub::chatName,
                 self = session,
                 cards = TetherSettings.getInstance().state.ticketCards,
+                agentsOf = { t -> agents[t.key].orEmpty() },
             )
         }
         post(json.toString())

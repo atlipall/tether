@@ -228,4 +228,24 @@ class TicketBookTest {
         book.track("a", listOf("T2"), TicketStatus.DONE, null, null, null, 2)
         assertEquals(key("t1"), book.view("a").current)
     }
+
+    @Test fun aTicketKeepsTheSubagentsItWasHandedToOnceEachAndFollowsAMovedChat() {
+        val book = TicketBook()
+        book.spotted("a", result(spotted("t1")))
+        book.track("a", listOf("T1"), TicketStatus.WORKING, null, null, null, 1, agent = "Build the form")
+        book.track("a", listOf("T1"), TicketStatus.WORKING, null, null, null, 2, agent = "Review it")
+        book.track("a", listOf("T1"), TicketStatus.WORKING, null, null, null, 3, agent = "Build the form")
+        book.track("a", listOf("T1"), TicketStatus.IN_REVIEW, null, null, null, 4)
+        assertEquals(listOf(AgentLink("a", "Review it"), AgentLink("a", "Build the form")), book.ticket(key("t1"))!!.agents)
+        book.moveChat("a", "a2")
+        assertEquals(listOf("a2", "a2"), book.ticket(key("t1"))!!.agents.map { it.session })
+        assertEquals(book.ticket(key("t1"))!!.agents, TicketBook.fromJson(book.toJson())!!.ticket(key("t1"))!!.agents)
+    }
+
+    @Test fun aTicketKeepsOnlyTheLastSubagents() {
+        val book = TicketBook()
+        book.spotted("a", result(spotted("t1")))
+        (1..TicketBook.MAX_AGENTS + 2).forEach { book.track("a", listOf("T1"), TicketStatus.WORKING, null, null, null, it.toLong(), agent = "A$it") }
+        assertEquals((3..TicketBook.MAX_AGENTS + 2).map { "A$it" }, book.ticket(key("t1"))!!.agents.map { it.name })
+    }
 }

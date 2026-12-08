@@ -77,7 +77,7 @@ private const val GH_TIMEOUT_SECONDS = 10L
 private val GH_FALLBACK_DIRS = listOf("/opt/homebrew/bin", "/usr/local/bin")
 
 /** Runs `gh` from the shell environment's PATH (or [GH_FALLBACK_DIRS]) in [dir], without prompts. */
-private fun runGh(dir: File, args: List<String>): String? {
+internal fun runGh(dir: File, args: List<String>): String? {
     val env = EnvironmentUtil.getEnvironmentMap()
     val path = (listOfNotNull(env["PATH"]) + GH_FALLBACK_DIRS).joinToString(File.pathSeparator)
     val gh = PathEnvironmentVariableUtil.findInPath("gh", path, FileFilter { it.canExecute() }) ?: return null

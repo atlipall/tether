@@ -41,6 +41,12 @@ class TrackTicketToolTest : BasePlatformTestCase() {
         assertEquals(listOf("#5" to "Issue 5", "#6" to null), titles)
     }
 
+    fun testTheAgentAHandedTicketGoesToIsKept() {
+        store.spot("a", "mcp__claude_ai_ClickUp__clickup_get_task", task)
+        tool("a").call(buildJsonObject { put("ticket", JsonPrimitive("CU-1")); put("status", JsonPrimitive("Working")); put("agent", JsonPrimitive("Build the form")) })
+        assertEquals(listOf(AgentLink("a", "Build the form")), store.read { it.view("a").tracked.single().agents })
+    }
+
     fun testUnknownWithoutAUrlIsAnError() {
         val out = tool("a").call(buildJsonObject { put("ticket", JsonPrimitive("CU-999")); put("status", JsonPrimitive("Working")) })
         assertTrue(out.isError)

@@ -77,13 +77,16 @@ class TicketStore : PersistentStateComponent<TicketStore.State> {
         return true
     }
 
+    /** Fills in an untitled record; see [TicketBook.fillIn]. */
+    fun fillIn(key: TicketKey, title: String, trackerStatus: String?) = changeAny { if (it.fillIn(key, title, trackerStatus)) setOf(key) else emptySet() }
+
     /** See [TicketBook.track]. */
     fun track(
         session: String, refs: List<String>, status: TicketStatus, step: String?, pr: String?, current: Boolean?,
-        titles: Map<String, String> = emptyMap(),
+        titles: Map<String, String> = emptyMap(), agent: String? = null,
     ): TicketBook.Tracked {
         var out: TicketBook.Tracked? = null
-        change(session) { b -> b.track(session, refs, status, step, pr, current, clock(), titles).also { out = it }.tickets.mapTo(LinkedHashSet()) { it.key } }
+        change(session) { b -> b.track(session, refs, status, step, pr, current, clock(), titles, agent).also { out = it }.tickets.mapTo(LinkedHashSet()) { it.key } }
         return out!!
     }
 

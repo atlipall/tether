@@ -83,27 +83,34 @@ window.Tickets = (function () {
     /** A pull request as a card names it: `#57` for an address ending in its number, else as given. */
     const prName = (pr) => { const n = /\/pull\/(\d+)/.exec(pr); return n ? '#' + n[1] : pr; };
 
+    /** A count of [t]'s subagents still at work, as `2 agents running`; null when none is. */
+    function agentsAtWork(t) {
+      const n = (t.agents || []).filter((a) => a.state === 'running' || a.state === 'starting').length;
+      return n ? n + (n === 1 ? ' agent' : ' agents') + ' running' : null;
+    }
+
     /**
-     * What a card's last line lists after the status: the pull request, the tracker's own status, when it last
-     * changed (and who did it, when [withWho] is set) and the other chats holding it.
+     * What a card's last line lists after the status, most useful first: the subagents at work, the pull request and
+     * the other chats holding it. With [full] (All…, which has the room) also the tracker's own status and who last
+     * changed it when.
      */
-    function facts(t, withWho) {
-      const change = t.lastChange ? (withWho ? t.lastChange.by + ' · ' : '') + ago(t.lastChange.at) : null;
+    function facts(t, full) {
       return [
+        agentsAtWork(t),
         t.pr ? 'PR ' + prName(t.pr) : null,
-        t.trackerStatus ? (TRACKER_NAMES[t.tracker] || t.tracker || 'Tracker') + ': ' + t.trackerStatus : null,
-        change,
         t.alsoIn && t.alsoIn.length ? 'also in ' + t.alsoIn.map((o) => '\u2018' + o.chat + '\u2019').join(', ') : null,
+        full && t.trackerStatus ? (TRACKER_NAMES[t.tracker] || t.tracker || 'Tracker') + ': ' + t.trackerStatus : null,
+        full && t.lastChange ? t.lastChange.by + ' · ' + ago(t.lastChange.at) : null,
       ].filter(Boolean);
     }
 
     /**
-     * A card's first line: the ticket's id and title, or a muted placeholder for a ticket with no title yet. With [url]
-     * the title is a link to it.
+     * A card's first line: the ticket's id and title. A ticket with no title yet shows its id alone, in the title's
+     * weight. With [url] the title is a link to it.
      */
     function cardHead(t, url) {
-      const title = !t.title ? h('span', { class: 'title untitled' }, 'No title yet')
-        : url ? h('a', { class: 'title', href: url }, t.title) : h('span', { class: 'title' }, t.title);
+      if (!t.title) return h('span', { class: 'l1 untitled' }, h('code', {}, t.displayId));
+      const title = url ? h('a', { class: 'title', href: url }, t.title) : h('span', { class: 'title' }, t.title);
       return h('span', { class: 'l1' }, h('code', {}, t.displayId), title);
     }
 
@@ -256,8 +263,22 @@ window.Tickets = (function () {
      */
     function place() {
       const chip = chipFor(openFor);
-      const maxWidth = popover.classList.contains('detailed') ? POPOVER_CARDS_MAX_WIDTH : POPOVER_MAX_WIDTH;
+      const maxWidth = Math.max(popover.classList.contains('detailed') ? POPOVER_CARDS_MAX_WIDTH : POPOVER_MAX_WIDTH, actionsWidth());
       placeAbove(popover, (chip && !chip.hidden ? chip : strip).getBoundingClientRect(), maxWidth, POPOVER_MARGIN);
+    }
+
+    /**
+     * The popover width that fits its action buttons on one line, with its padding; 0 without actions. A larger IDE
+     * font makes them wider than the usual width, and they then widen the popover rather than wrap.
+     */
+    function actionsWidth() {
+      const actions = popover.querySelector('.actions');
+      if (!actions) return 0;
+      const buttons = [...actions.children];
+      const gap = parseFloat(getComputedStyle(actions).columnGap) || 0;
+      const style = getComputedStyle(popover);
+      const frame = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+      return Math.ceil(buttons.reduce((sum, b) => sum + b.getBoundingClientRect().width, 0) + gap * Math.max(0, buttons.length - 1) + frame) + 1;
     }
 
     /** Closes the popover, giving focus back to its chip when [refocus] is set. */
@@ -316,9 +337,8 @@ window.Tickets = (function () {
       rows.push(h('dt', {}, 'Status'), h('dd', { class: 'status' }, statusMenu(t), t.trackerStatus ? h('span', { class: 'tracker-tag', title: 'Status in the tracker' }, t.trackerStatus) : null));
       if (t.step) rows.push(h('dt', {}, 'Step'), h('dd', {}, t.step));
       if (t.pr) rows.push(h('dt', {}, 'Pull request'), h('dd', {}, pullRequest(t.pr)));
-      if (t.alsoIn && t.alsoIn.length) rows.push(h('dt', {}, 'Also in'), h('dd', {}, ...t.alsoIn.flatMap((o, i) => [
-        i ? ', ' : null, h('button', { class: 'link', 'data-chat': o.chat }, o.chat), (o.folder ? ' · ' + o.folder : '') + (o.current ? ' · current ticket' : ''),
-      ])));
+      if (t.agents && t.agents.length) rows.push(h('dt', { class: 'top' }, 'Agents'), h('dd', { class: 'workers' }, ...t.agents.map(agentRow)));
+      if (t.alsoIn && t.alsoIn.length) rows.push(h('dt', { class: 'top' }, 'Also in'), h('dd', { class: 'workers' }, ...t.alsoIn.map(chatRow)));
       if (t.lastChange) rows.push(h('dt', {}, 'Last change'), h('dd', {}, t.lastChange.by + ' · ' + ago(t.lastChange.at)));
       const actions = h('div', { class: 'actions' });
       if (t.url) actions.append(h('button', { 'data-act': 'open' }, 'Open in Tracker'));
@@ -326,6 +346,32 @@ window.Tickets = (function () {
       const head = h('div', { class: 'head' + (t.title ? '' : ' untitled') }, h('code', {}, t.displayId), t.title ? h('strong', {}, t.title) : null);
       popover.replaceChildren(head, h('dl', {}, ...rows), actions, closeButton());
       popover.dataset.key = t.key;
+    }
+
+    /** How the popover names a subagent's state. */
+    const AGENT_STATE_LABELS = { starting: 'Starting', running: 'Running', done: 'Done', failed: 'Stopped' };
+    /** The status colour a subagent's state is drawn in. */
+    const AGENT_STATE_COLOURS = { starting: 'queued', running: 'working', done: 'done', failed: 'blocked' };
+
+    /**
+     * One line of the popover's Agents: the subagent's state in its colour, its name and type, the tool it is using,
+     * and the chat it runs in when that is another one.
+     */
+    function agentRow(a) {
+      const colour = AGENT_STATE_COLOURS[a.state] || 'none';
+      return h('div', { class: 'worker' }, dot(colour),
+        h('span', { class: 'name' }, a.name),
+        metaLine([h('span', { class: 'st' }, AGENT_STATE_LABELS[a.state] || a.state), a.kind, a.lastTool,
+          a.chat ? h('span', {}, 'in ', h('button', { class: 'link', 'data-chat': a.chat }, a.chat)) : null]));
+    }
+
+    /** One line of the popover's Also in: the other chat, what it is doing in its colour, its folder, and whether this is its current ticket. */
+    function chatRow(o) {
+      const busy = STATUSES.find(([id]) => id === o.activity);
+      return h('div', { class: 'worker' }, dot(busy ? busy[0] : null),
+        h('button', { class: 'link name', 'data-chat': o.chat }, o.chat),
+        metaLine([o.activity ? h('span', { class: 'st' }, busy ? busy[1] : 'Idle') : null,
+          o.folder || null, o.current ? 'current ticket' : null]));
     }
 
     /** The button that adds seen ticket [t] to the chat, styled by [extraClass]. */
@@ -346,8 +392,7 @@ window.Tickets = (function () {
      */
     function listCard(t, child) {
       const seen = state.seen.includes(t);
-      const side = seen ? addButton(t, 'add')
-        : h('span', { class: 'pill ts-' + (t.status || 'none') }, t.statusLabel || 'No status');
+      const side = seen ? addButton(t, 'add') : h('span', { class: 'st' }, t.statusLabel || 'No status');
       const card = h('div', { class: 'card' + (child ? ' child' : '') + (t.status === 'done' ? ' done' : '') + (t.key === state.current ? ' current' : '') },
         dot(t.status), cardHead(t), side, t.step ? h('span', { class: 'step' }, t.step) : null);
       const more = facts(t, true);
@@ -499,14 +544,17 @@ window.Tickets = (function () {
      */
     const addable = (s) => !!httpUrl(s.url) || !s.id.startsWith('#');
 
-    /** One inline card: dot, id and title, the tracker's status and assignee, and Add to list or the Tether status once tracked. */
+    /**
+     * One inline card: id and title, the tracker's status and assignee, and Add to List; once the chat tracks the
+     * ticket, its status dot and Tether status in place of the button.
+     */
     function shownCard(tracker, s, index) {
       const url = httpUrl(s.url);
       const t = trackedFor(tracker, s);
       const meta = metaLine([t ? statusSpan(t) : null, s.status ? tracker + ': ' + s.status : null, s.assignee || null]);
-      const action = t || !addable(s) ? null : h('button', { class: 'act', 'data-add-shown': '', 'aria-label': 'Add ' + s.id + ' to list' }, 'Add to list');
+      const action = t || !addable(s) ? null : h('button', { class: 'act', 'data-add-shown': '', 'aria-label': 'Add ' + s.id + ' to List' }, 'Add to List');
       return h('div', { class: 'icard' + (t ? ' tracked' : ''), 'data-index': index, title: s.id + ' ' + s.title + (url ? '\n' + url : '') },
-        dot(t ? t.status : null), cardHead({ displayId: s.id, title: s.title }, url), meta, action);
+        t ? dot(t.status) : h('span', { class: 'tdot-gap', 'aria-hidden': 'true' }), cardHead({ displayId: s.id, title: s.title }, url), meta, action);
     }
 
     /** The text of [value] trimmed, or null when it isn't a string or is blank; mirrors Kotlin's `optionalString`. */

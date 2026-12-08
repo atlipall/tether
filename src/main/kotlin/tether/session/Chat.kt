@@ -21,9 +21,11 @@ import tether.image.FileAttachment
 import tether.image.ImageAttachment
 import tether.image.ImageFiles
 import tether.image.PendingAttachments
+import tether.cli.str
 import com.intellij.openapi.diagnostic.ControlFlowException
 import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.progress.ProcessCanceledException
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -192,8 +194,40 @@ class Chat(
     @Volatile var startCommit: String? = null
 
     private val lock = Any()
-    private val items = LinkedHashMap<String, ChatItem>().apply { history.forEach { put(it.id, it) } }
+    private val items = LinkedHashMap<String, ChatItem>()
+    /** The id of the latest Agent call with each description, so [agentCall] needn't scan [items]. Guarded by [lock]. */
+    private val agentCallIds = HashMap<String, String>()
+
+    init {
+        history.forEach(::keep)
+    }
+
+    /** Puts [item] in [items] (and an Agent call in [agentCallIds]) under [lock]; returns the item it replaced. */
+    private fun keep(item: ChatItem): ChatItem? = synchronized(lock) {
+        if (item is ChatItem.ToolCall && item.name in AGENT_TOOLS) item.input.str("description")?.let { agentCallIds[it] = item.id }
+        items.put(item.id, item)
+    }
     @Volatile private var view: SessionView? = null
+
+    /**
+     * Told when this chat's work changes: it turns busy or idle, starts waiting for the user, or a subagent changes
+     * state or the tool it is using.
+     */
+    private val workWatchers = CopyOnWriteArrayList<() -> Unit>()
+
+    /** Adds [watcher] to those told when this chat's work changes (see [workWatchers]); returns what removes it. Any thread calls it. */
+    fun watchWork(watcher: () -> Unit): () -> Unit {
+        workWatchers += watcher
+        return { workWatchers -= watcher }
+    }
+
+    /** Tells every [workWatchers] watcher; one that throws is logged, so the ones after it still hear. */
+    private fun workChanged() = workWatchers.forEach { watcher -> runCatching(watcher).onFailure { logger<Chat>().warn("A work watcher failed", it) } }
+
+    /** The latest Agent call in this chat whose description is [description]; null when there is none. */
+    fun agentCall(description: String): ChatItem.ToolCall? = synchronized(lock) {
+        agentCallIds[description]?.let { items[it] as? ChatItem.ToolCall }
+    }
 
     /** Called when the session's id changes from one to another, as after a forked resume. */
     @Volatile var onSessionMoved: ((from: String, to: String) -> Unit)? = null
@@ -202,7 +236,7 @@ class Chat(
 
     /** Shows [item] in the log and keeps it for a page reload. Any thread. */
     fun addItem(item: ChatItem) {
-        synchronized(lock) { items[item.id] = item }
+        keep(item)
         view?.item(item)
     }
     private var pendingInsert: String? = null
@@ -326,6 +360,7 @@ class Chat(
             if (was.status() != activity.status()) {
                 onStatusChanged?.invoke(was != null && activity == null)
                 publishAwakeNeed()
+                workChanged()
             }
         }
 
@@ -387,8 +422,9 @@ class Chat(
          */
         override fun onItem(item: ChatItem) {
             val shown = if (item is ChatItem.UserText && checkpoints != null) item.copy(revertable = true) else item
-            synchronized(lock) { items[shown.id] = shown }
+            val before = keep(shown)
             view?.item(shown)
+            if (agentWorkOf(before) != agentWorkOf(shown)) workChanged()
             if (shown is ChatItem.UserText) checkpoints?.let { c ->
                 val settled = idleSince?.let { System.currentTimeMillis() - it >= Checkpoints.SETTLE_MS } == true
                 background { c.mark(this@Chat, shown, settled) }
@@ -400,7 +436,7 @@ class Chat(
          * [promptHistory] is rebuilt from the items rather than added to.
          */
         override fun onHistoryItem(item: ChatItem) {
-            val all = synchronized(lock) { items[item.id] = item; items.values.toList() }
+            val all = synchronized(lock) { keep(item); items.values.toList() }
             if (item is ChatItem.UserText) promptHistory.replace(userTexts(all))
             view?.item(item)
         }
@@ -990,6 +1026,12 @@ class Chat(
     }
     private companion object {
         val CLAUDE_MODES = PermissionMode.entries.map { Choice(it.cli, it.label) }
+
+        /** The tools that start a subagent; must match `isAgentCall` in `chat.js`. */
+        val AGENT_TOOLS = setOf("Agent", "Task")
+
+        /** What [item]'s subagent is doing (its state and the tool it is using) when it is an Agent call the CLI has reported on; null for anything else. */
+        fun agentWorkOf(item: ChatItem?): Pair<AgentState, String?>? = (item as? ChatItem.ToolCall)?.agent?.let { it.state to it.lastTool }
 
         /** How many times a pull request lookup GitHub did not answer is tried again; about 13 minutes in all. */
         const val PULL_REQUEST_RETRIES = 6

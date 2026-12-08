@@ -7,6 +7,8 @@ import tether.cli.SlashCommand
 import tether.cli.arr
 import tether.cli.bool
 import tether.cli.long
+import tether.cli.obj
+import tether.cli.optionalString
 import tether.cli.parseJsonObject
 import tether.cli.str
 import tether.git.PullRequest
@@ -50,6 +52,8 @@ import tether.skills.Skill
 import tether.skills.SkillAction
 import tether.skills.SkillActions
 import tether.skills.SkillCatalog
+import tether.tickets.ShowTicketsTool
+import tether.tickets.ShownTicket
 import tether.tickets.TicketHub
 import tether.tickets.TicketKey
 import tether.tickets.TicketMessages
@@ -258,6 +262,7 @@ class ChatBridge(
             "copy" -> post(copiedMessage(msg.long("reqId") ?: 0, copy(msg)))
             "ticketAdd", "ticketRemove", "ticketStatus" -> ticketRequest(msg)
             "ticketView" -> showTicketCards(msg.bool("cards") == true)
+            "ticketClaim" -> claimTicket(msg)
             "switchChat" -> msg.str("name")?.let { name -> chats().firstOrNull { it.title == name } }?.let { ChatTabs.find(project)?.select(it) }
             "openUrl" -> msg.str("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let(BrowserUtil::browse)
             "findFiles" -> findFiles(msg.long("reqId") ?: 0, msg.str("query").orEmpty().take(MAX_FILE_QUERY))
@@ -550,6 +555,19 @@ class ChatBridge(
             "ticketRemove" -> store.remove(session, key)
             "ticketStatus" -> msg.str("status")?.let(TicketStatus::parse)?.let { store.setStatus(session, key, it) }
         }
+    }
+
+    /**
+     * The user pressed Claim on a card `show_tickets` drew: tracks the ticket as Queued in this chat and asks Claude to
+     * assign it to the user, queued behind any turn in progress. Ignored while tickets are off or before the chat has a
+     * session.
+     */
+    private fun claimTicket(msg: JsonObject) {
+        if (!TicketHub.enabled()) return
+        val session = chat.session.sessionId ?: return
+        val tracker = msg.optionalString("tracker") ?: return
+        val ticket = msg.obj("ticket")?.let { ShownTicket.from(it, tracker) } ?: return
+        if (TicketStore.getInstance(project).claim(session, ticket)) chat.send(ShowTicketsTool.claimRequest(ticket))
     }
 
     /** Remembers whether ticket strips show cards and, when that changed, redraws every open project's chats to match. */

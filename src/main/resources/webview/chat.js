@@ -88,6 +88,8 @@
   const STATUS = { DEAD: 'Stopped' };
   /** Tether's tool for tracking tickets: its rows are hidden, since its reply comes back as a `ticket` item. */
   const TRACK_TICKET = 'mcp__tether__track_ticket';
+  /** `show_tickets` calls are drawn as ticket cards in place of their tool row. */
+  const SHOW_TICKETS = 'mcp__tether__show_tickets';
   const TOOL_STATUS = { running: 'running', awaiting_permission: 'needs permission', done: 'done', error: 'failed', denied: 'denied' };
   const PATH_RE = /^[\w@.\/~-]*[\w-]\.[A-Za-z0-9]{1,10}(?:(?::|#L)\d+(?:[:-]\d+)?)?$/;
   const MAX_PRE = 6000;
@@ -923,6 +925,7 @@
 
   function renderTool(el, t) {
     if (t.name === TRACK_TICKET) { el.hidden = true; return; }
+    if (t.name === SHOW_TICKETS && tickets.renderShown(el, t)) return;
     el.className = 'msg tool status-' + t.status;
     if (!(t.question && t.question.questions) && t.status !== 'awaiting_permission') { el.classList.add('compact'); renderToolRow(el, t); return; }
     el.classList.remove('compact');

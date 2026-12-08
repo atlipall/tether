@@ -73,6 +73,42 @@ class TicketBook {
         return changed
     }
 
+    /**
+     * `show_tickets` listed [shown] in [session]'s chat: each becomes a seen ticket there unless the chat already holds
+     * it, and a record Tether already has (by url, or by tracker and display id) takes the title and tracker status
+     * given. Returns the keys whose record or holding changed.
+     */
+    fun show(session: String, shown: List<Spotted>): Set<TicketKey> = showResolved(session, shown.map(::resolve))
+
+    /**
+     * The user pressed Claim on [shown] in [session]'s chat: it is shown as by [show], then tracked there, Queued unless
+     * it already has a status. Returns the claimed ticket.
+     */
+    fun claim(session: String, shown: Spotted, now: Long): Ticket {
+        val spotted = resolve(shown)
+        showResolved(session, listOf(spotted))
+        hold(chats.getOrPut(session, ::Holding), spotted.key)
+        val ticket = tickets.getValue(spotted.key)
+        if (ticket.status != null) return ticket
+        return ticket.copy(status = TicketStatus.QUEUED, changedAt = now, changedBy = Ticket.USER).also { tickets[it.key] = it }
+    }
+
+    /** [show] for tickets already under the key of the record Tether has for them. */
+    private fun showResolved(session: String, shown: List<Spotted>): Set<TicketKey> =
+        spotted(session, TicketSpotter.Result(shown, shown.mapTo(LinkedHashSet()) { it.key }))
+
+    /** [s] under the key of the record Tether already has for it ([existingFor], any record), if there is one. */
+    private fun resolve(s: Spotted): Spotted {
+        val known = existingFor(s, bareOnly = false) ?: return s
+        return s.copy(key = known.key, url = s.url ?: known.url)
+    }
+
+    /** Makes [key] one of [holding]'s tracked tickets, moving it out of its seen ones. */
+    private fun hold(holding: Holding, key: TicketKey) {
+        holding.seen.remove(key)
+        if (key !in holding.tracked) holding.tracked += key
+    }
+
     /** The ticket [ref] names (a key, url, display id or raw id), first among [session]'s, then anywhere. */
     fun find(session: String, ref: String): Ticket? {
         val wanted = ref.trim()
@@ -104,8 +140,7 @@ class TicketBook {
             val title = found.title ?: titles[ref]
             val updated = found.copy(title = title, status = status, step = step, pr = pr ?: found.pr, changedAt = now, changedBy = session)
             tickets[found.key] = updated
-            holding.seen.remove(found.key)
-            if (found.key !in holding.tracked) holding.tracked += found.key
+            hold(holding, found.key)
             done += updated
         }
         if (refs.size == 1 && done.size == 1) {
@@ -133,7 +168,7 @@ class TicketBook {
         val holding = chats[session] ?: return false
         if (key !in holding.tracked && key !in holding.seen) return false
         tickets[key] = ticket.copy(status = status, changedAt = now, changedBy = Ticket.USER)
-        if (holding.seen.remove(key)) holding.tracked += key
+        hold(holding, key)
         if (status == TicketStatus.DONE) finish(holding, listOf(key))
         return true
     }
@@ -183,11 +218,14 @@ class TicketBook {
         return mine.firstOrNull(::same) ?: tickets.values.firstOrNull(::same) ?: bare
     }
 
-    /** The held record a spotted ticket updates: by key, then url, then a bare record that is the same by [sameDisplayId]. */
-    private fun existingFor(s: Spotted): Ticket? =
+    /**
+     * The held record a spotted ticket updates: by key, then url, then one that is the same by [sameDisplayId]. A tool
+     * result's ticket ([bareOnly]) may only fill in a bare record that way, since its own key is the tracker's.
+     */
+    private fun existingFor(s: Spotted, bareOnly: Boolean = true): Ticket? =
         tickets[s.key]
             ?: s.url?.let { url -> tickets.values.firstOrNull { it.url == url } }
-            ?: tickets.values.firstOrNull { sameDisplayId(it, s.key.tracker, s.displayId, s.url) && isBare(it) }
+            ?: tickets.values.firstOrNull { sameDisplayId(it, s.key.tracker, s.displayId, s.url) && (!bareOnly || isBare(it)) }
 
     /**
      * Whether [t] may be a bare record `track_ticket` made from its url: its key is the one its url gives. A tool

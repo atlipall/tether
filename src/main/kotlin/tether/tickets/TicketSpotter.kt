@@ -35,8 +35,17 @@ object TicketSpotter {
     fun trackerOf(toolName: String): String? {
         if (!toolName.startsWith(MCP_PREFIX) || toolName.startsWith(TETHER_PREFIX)) return null
         val server = toolName.removePrefix(MCP_PREFIX).substringBefore("__").lowercase()
-        KNOWN_TRACKERS.firstOrNull { (word, _) -> word in server }?.let { return it.second }
-        return server.removePrefix("claude_ai_").filter(Char::isLetterOrDigit).ifEmpty { null }
+        return trackerKey(server.removePrefix("claude_ai_"))
+    }
+
+    /**
+     * How a tracker named [name] (an MCP server's name, or as Claude wrote it) is keyed: a known tracker by its own key,
+     * any other by its lower-case letters and digits; null when it has none.
+     */
+    fun trackerKey(name: String): String? {
+        val plain = name.lowercase()
+        KNOWN_TRACKERS.firstOrNull { (word, _) -> word in plain }?.let { return it.second }
+        return plain.filter(Char::isLetterOrDigit).ifEmpty { null }
     }
 
     /** The tickets [content] (a tool result's text) shows for [tracker]; null when it isn't JSON or holds none. */

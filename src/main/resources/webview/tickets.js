@@ -38,11 +38,27 @@ window.Tickets = (function () {
   /** The gap between the popover and the page's sides. */
   const POPOVER_MARGIN = 10;
 
+  /** Words in a tracker's name that make it a known tracker, and that tracker's key; mirrors `TicketSpotter.KNOWN_TRACKERS`. */
+  const KNOWN_TRACKERS = [['clickup', 'clickup'], ['linear', 'linear'], ['jira', 'jira'], ['atlassian', 'jira'], ['github', 'github']];
+
+  /**
+   * A ticket's `tracker` for a tracker named [name] as Claude wrote it: a known tracker's key, else its lower-case
+   * letters and digits. Mirrors `TicketSpotter.trackerKey`.
+   */
+  function trackerKey(name) {
+    const plain = String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
+    const known = KNOWN_TRACKERS.find(([word]) => plain.includes(word));
+    return known ? known[1] : plain || 'tracker';
+  }
+
+  /** [value] when it is an http(s) address, else null. */
+  const httpUrl = (value) => (typeof value === 'string' && /^https?:\/\//i.test(value) ? value : null);
+
   /**
    * Wires [strip] and [popover]. `ui` gives the page's helpers: `h(tag, attrs, ...children)` makes a trusted element,
    * `send(msg)` posts to the IDE, `placeAbove(popover, rect, maxWidth, margin)` puts a popover above a rect, and
    * `movers` are the elements below the strip whose size changes move it. Returns
-   * `{ update(msg), renderEvent(el, item), close(refocus) }`.
+   * `{ update(msg), renderEvent(el, item), renderShown(el, item), close(refocus) }`.
    */
   function install(strip, popover, ui) {
     const { h, send, placeAbove, movers } = ui;
@@ -50,8 +66,11 @@ window.Tickets = (function () {
     [strip, ...(movers || [])].filter(Boolean).forEach((el) => following.observe(el));
     let state = { tracked: [], seen: [], current: null, cards: false };
     let openFor = null;
-    /** Whether this chat has shown a chip, so a strip emptied by removals keeps All… for adding tickets back. */
-    let hadChips = false;
+    /**
+     * Whether the strip offers All… even with no chips: once this chat has shown a chip, so a strip emptied by removals
+     * keeps All… for adding tickets back, or a `show_tickets` list, whose tickets wait in All… as seen ones.
+     */
+    let offersAll = false;
 
     /** The classes of a dot that shows [status] in its colour. */
     const dotClass = (status) => 'tdot ts-' + (status || 'none');
@@ -78,17 +97,25 @@ window.Tickets = (function () {
       ].filter(Boolean);
     }
 
-    /** A card's first line: the ticket's id and title, or a muted placeholder for a ticket with no title yet. */
-    function cardHead(t) {
-      const title = t.title ? h('span', { class: 'title' }, t.title) : h('span', { class: 'title untitled' }, 'No title yet');
+    /**
+     * A card's first line: the ticket's id and title, or a muted placeholder for a ticket with no title yet. With [url]
+     * the title is a link to it.
+     */
+    function cardHead(t, url) {
+      const title = !t.title ? h('span', { class: 'title untitled' }, 'No title yet')
+        : url ? h('a', { class: 'title', href: url }, t.title) : h('span', { class: 'title' }, t.title);
       return h('span', { class: 'l1' }, h('code', {}, t.displayId), title);
     }
 
+    /** A ticket's Tether status in its colour. */
+    const statusSpan = (t) => h('span', { class: 'st ts-' + (t.status || 'none') }, t.statusLabel || 'No status');
+
+    /** A card's last line: [parts] (text or elements, empty ones left out) joined by middle dots. */
+    const metaLine = (parts) => h('span', { class: 'meta' }, ...parts.filter(Boolean).flatMap((p, i) => (i ? [' · ', p] : [p])));
+
     /** What a strip card shows: dot, id and title, Claude's step, then the status in its colour and the [facts]. */
     function cardContent(t) {
-      const status = h('span', { class: 'st ts-' + (t.status || 'none') }, t.statusLabel || 'No status');
-      return [dot(t.status), cardHead(t), t.step ? h('span', { class: 'step' }, t.step) : null,
-        h('span', { class: 'meta' }, status, ...facts(t, false).map((f) => ' · ' + f))];
+      return [dot(t.status), cardHead(t), t.step ? h('span', { class: 'step' }, t.step) : null, metaLine([statusSpan(t), ...facts(t, false)])];
     }
 
     /** Tracked tickets that get a chip: not a parent of another tracked ticket. */
@@ -108,13 +135,14 @@ window.Tickets = (function () {
       if (msg.enabled === false) {
         close(false);
         state = { tracked: [], seen: [], current: null, cards: state.cards };
-        hadChips = false;
+        offersAll = false;
         strip.replaceChildren();
         strip.hidden = true;
         return;
       }
       state = { tracked: msg.tracked || [], seen: msg.seen || [], current: msg.current || null, cards: msg.cards === true };
       renderStrip();
+      redrawShown();
       if (!openFor) return;
       const t = openFor === 'all' ? null : find(openFor);
       if (openFor !== 'all' && !t) { close(popover.contains(document.activeElement)); return; }
@@ -135,15 +163,15 @@ window.Tickets = (function () {
 
     /**
      * Redraws the chips (or cards), All… and the view button, folds what doesn't fit, and keeps the strip's one tab
-     * stop and any focus on it. With no chips the strip hides, unless chips were shown before and seen tickets are
-     * left: then All… alone stays, so a removed ticket can be added back. [focusKey] names the control to focus
+     * stop and any focus on it. With no chips the strip hides, unless it [offersAll] and there are seen tickets: then
+     * All… alone stays. [focusKey] names the control to focus
      * afterwards; by default the one that had focus keeps it.
      */
     function renderStrip(focusKey) {
       const focused = focusKey || (strip.contains(document.activeElement) ? document.activeElement.dataset.key : null);
       const shown = chipTickets();
-      if (shown.length) hadChips = true;
-      strip.hidden = shown.length === 0 && !(hadChips && state.seen.length);
+      if (shown.length) offersAll = true;
+      strip.hidden = shown.length === 0 && !(offersAll && state.seen.length);
       strip.classList.toggle('cards', state.cards);
       strip.replaceChildren(...shown.map((t) => {
         const chip = h('button', { class: 'tchip' + (state.cards ? ' tcard' : '') + (t.status === 'done' ? ' done' : ''), 'data-key': t.key, title: hover(t),
@@ -267,7 +295,7 @@ window.Tickets = (function () {
 
     /** A pull request as given: a link when it is an address, plain text such as `#57` otherwise. */
     function pullRequest(pr) {
-      return /^https?:\/\//i.test(pr) ? h('a', { class: 'url', href: pr, title: pr }, pr) : pr;
+      return httpUrl(pr) ? h('a', { class: 'url', href: pr, title: pr }, pr) : pr;
     }
 
     /**
@@ -449,7 +477,112 @@ window.Tickets = (function () {
       if (item.source === 'other') el.append(h('span', { class: 'what' }, 'in'), item.chat ? h('button', { class: 'link', 'data-chat': item.chat }, item.chat) : h('span', { class: 'what' }, 'another chat'));
     }
 
-    return { update, renderEvent, close };
+    /** The `show_tickets` rows on the page, each with the tool call it draws, redrawn when the chat's tracked tickets change. */
+    const shownRows = new Map();
+    /** The tracked tickets the shown cards were last drawn against, so a snapshot that changes none of them redraws nothing. */
+    let shownAgainst = '';
+
+    /**
+     * The tracked ticket the chat holds for [s], a ticket of [tracker] as `show_tickets` listed it: by url, else by
+     * tracker and display id. A `#88` id names a ticket only within its repo, so it matches by url alone.
+     */
+    function trackedFor(tracker, s) {
+      const byUrl = s.url && state.tracked.find((t) => t.url === s.url);
+      if (byUrl || s.id.startsWith('#')) return byUrl || null;
+      const key = trackerKey(tracker);
+      return state.tracked.find((t) => t.tracker === key && t.displayId.toLowerCase() === s.id.toLowerCase()) || null;
+    }
+
+    /**
+     * Whether the IDE can store [s]: a `#88` id names a ticket only within its repo, so it needs a url. Mirrors
+     * `ShownTicket.spotted` in Kotlin.
+     */
+    const claimable = (s) => !!httpUrl(s.url) || !s.id.startsWith('#');
+
+    /** One inline card: dot, id and title, the tracker's status and assignee, and Claim or the Tether status once tracked. */
+    function shownCard(tracker, s, index) {
+      const url = httpUrl(s.url);
+      const t = trackedFor(tracker, s);
+      const meta = metaLine([t ? statusSpan(t) : null, s.status ? tracker + ': ' + s.status : null, s.assignee || null]);
+      const action = t || !claimable(s) ? null : h('button', { class: 'act', 'data-claim': '' }, 'Claim');
+      return h('div', { class: 'icard' + (t ? ' tracked' : ''), 'data-index': index, title: s.id + ' ' + s.title + (url ? '\n' + url : '') },
+        dot(t ? t.status : null), cardHead({ displayId: s.id, title: s.title }, url), meta, action);
+    }
+
+    /** The text of [value] trimmed, or null when it isn't a string or is blank; mirrors Kotlin's `optionalString`. */
+    const text = (value) => (typeof value === 'string' && value.trim()) || null;
+
+    /**
+     * The tickets of a `show_tickets` call's [input], in groups: its `groups`, then a flat `tickets` as one without a
+     * heading. Entries without an id or a title are skipped, as the IDE skips them.
+     */
+    function shownGroups(input) {
+      const valid = (list) => (Array.isArray(list) ? list : []).filter((s) => s && text(s.id) && text(s.title))
+        .map((s) => ({ id: text(s.id), title: text(s.title), url: text(s.url), status: text(s.status), assignee: text(s.assignee) }));
+      const groups = (Array.isArray(input.groups) ? input.groups : []).map((g) => ({ heading: g && text(g.heading), tickets: valid(g && g.tickets) }));
+      if (input.tickets) groups.push({ heading: null, tickets: valid(input.tickets) });
+      return groups.filter((g) => g.tickets.length);
+    }
+
+    /**
+     * Draws a `show_tickets` tool call [item] in [el] as grids of cards under their headings, keeping focus on the
+     * same card's control. Returns false, drawing nothing, when its input lists no tickets or the call failed, so the
+     * page shows the plain tool row instead.
+     */
+    function renderShown(el, item) {
+      const input = item.input || {};
+      const groups = shownGroups(input);
+      if (!groups.length || item.status === 'error') { shownRows.delete(el); return false; }
+      const tracker = text(input.tracker) || 'Tracker';
+      const focused = el.contains(document.activeElement) ? shownFocus(document.activeElement) : null;
+      shownRows.set(el, { item, tracker, tickets: groups.flatMap((g) => g.tickets) });
+      if (!offersAll) { offersAll = true; renderStrip(); }
+      el.className = 'msg shown-tickets';
+      el.hidden = false;
+      let index = 0;
+      el.replaceChildren(...groups.flatMap((g) => [
+        g.heading ? h('div', { class: 'tgrid-head' }, h('h3', {}, g.heading), h('span', { class: 'count' }, g.tickets.length + (g.tickets.length === 1 ? ' ticket' : ' tickets'))) : null,
+        h('div', { class: 'tgrid' }, ...g.tickets.map((s) => shownCard(tracker, s, index++))),
+      ].filter(Boolean)));
+      if (focused) (el.querySelector(focused.control) || el.querySelector(focused.card + ' .title') || el).focus({ preventScroll: true });
+      return true;
+    }
+
+    /** Selectors that find focused card control [el] again after a redraw: the control itself, and its card. */
+    function shownFocus(el) {
+      const card = el.closest('.icard');
+      if (!card) return null;
+      const at = '.icard[data-index="' + card.dataset.index + '"]';
+      return { card: at, control: at + ' ' + (el.matches('[data-claim]') ? '[data-claim]' : '.title') };
+    }
+
+    /** Redraws the `show_tickets` rows still on the page when the chat's tracked tickets changed since they were drawn. */
+    function redrawShown() {
+      const against = JSON.stringify(state.tracked.map((t) => [t.key, t.tracker, t.url, t.displayId, t.status, t.statusLabel]));
+      if (against === shownAgainst) return;
+      shownAgainst = against;
+      for (const [el, row] of shownRows) {
+        if (el.isConnected) renderShown(el, row.item); else shownRows.delete(el);
+      }
+    }
+
+    document.addEventListener('click', (e) => {
+      const card = e.target.closest('.shown-tickets .icard');
+      const row = card && shownRows.get(card.closest('.shown-tickets'));
+      const s = row && row.tickets[Number(card.dataset.index)];
+      if (!s) return;
+      const claim = e.target.closest('[data-claim]');
+      if (claim) {
+        claim.disabled = true;
+        claim.textContent = 'Claimed';
+        send({ type: 'ticketClaim', tracker: row.tracker, ticket: { id: s.id, title: s.title, url: s.url, status: s.status, assignee: s.assignee } });
+        return;
+      }
+      const url = httpUrl(s.url);
+      if (url && !e.target.closest('a') && window.getSelection().isCollapsed) send({ type: 'openUrl', url });
+    });
+
+    return { update, renderEvent, renderShown, close };
   }
 
   return { install };

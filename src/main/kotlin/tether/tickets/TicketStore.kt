@@ -61,7 +61,20 @@ class TicketStore : PersistentStateComponent<TicketStore.State> {
     fun spot(session: String, toolName: String, content: String) {
         val tracker = TicketSpotter.trackerOf(toolName) ?: return
         val result = TicketSpotter.spot(tracker, content) ?: return
-        change(null) { it.spotted(session, result) }
+        changeAny { it.spotted(session, result) }
+    }
+
+    /** Adds the tickets `show_tickets` listed to [session]'s chat as seen; see [TicketBook.show]. */
+    fun show(session: String, shown: List<ShownTicket>) = changeAny { it.show(session, shown.mapNotNull(ShownTicket::spotted)) }
+
+    /**
+     * The user claimed [shown] in [session]'s chat; see [TicketBook.claim]. False, changing nothing, for a ticket Tether
+     * can't store (see [ShownTicket.spotted]).
+     */
+    fun claim(session: String, shown: ShownTicket): Boolean {
+        val spotted = shown.spotted() ?: return false
+        change(Ticket.USER) { setOf(it.claim(session, spotted, clock()).key) }
+        return true
     }
 
     /** See [TicketBook.track]. */
@@ -90,10 +103,19 @@ class TicketStore : PersistentStateComponent<TicketStore.State> {
     /** Moves a chat's tickets from session [from] to [to]; see [TicketBook.moveChat]. */
     fun moveChat(from: String, to: String) = change(null) { it.moveChat(from, to); emptySet() }
 
+    /** [change] for a [block] that reports every key it changed: tells no one when it changed none. */
+    private fun changeAny(block: (TicketBook) -> Set<TicketKey>) {
+        val keys = synchronized(lock) { block(book) }
+        if (keys.isNotEmpty()) announce(Change(keys, null))
+    }
+
     /** Runs [block] under the lock, then tells every listener what it changed; [by] is who changed a status. */
     private fun change(by: String?, block: (TicketBook) -> Set<TicketKey>) {
-        val keys = synchronized(lock) { block(book) }
-        val change = Change(keys, by)
+        announce(Change(synchronized(lock) { block(book) }, by))
+    }
+
+    /** Tells every listener of [change], through [deliver]. */
+    private fun announce(change: Change) {
         deliver { listeners.forEach { notify(it, change) } }
     }
 

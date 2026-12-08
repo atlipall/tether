@@ -10,6 +10,7 @@ import tether.ide.debugger.debuggerTools
 import tether.session.IdeHost
 import tether.session.Chats
 import tether.settings.TetherSettings
+import tether.tickets.ShowTicketsTool
 import tether.tickets.TicketStore
 import tether.tickets.TrackTicketTool
 import com.intellij.lang.annotation.HighlightSeverity
@@ -41,7 +42,7 @@ class ChatIdeHost(
 
     override val tools: List<McpTool> get() =
         (if (settings.ideTools) readTools(this) + writeTools(this) + debuggerTools(this) else emptyList()) + BugReportTool(this) +
-            listOfNotNull(trackTicket().takeIf { settings.tickets })
+            (if (settings.tickets) listOf(trackTicket(), ShowTicketsTool(TicketStore.getInstance(project), sessionId)) else emptyList())
 
     private fun trackTicket() = TrackTicketTool(TicketStore.getInstance(project), sessionId) { session ->
         project.serviceIfCreated<Chats>()?.all()?.firstOrNull { it.session.sessionId == session }?.title

@@ -44,6 +44,8 @@ class TetherSettings : SimplePersistentStateComponent<TetherSettings.State>(Stat
         var findScopeSaved by property(false)
         /** The user's own Find in Files default scope (null: none) to put back; see `SearchDefaults`. */
         var savedFindScope by string(null)
+        /** Every chat's ticket strip shows cards (title, step, status and facts) instead of compact chips. */
+        var ticketCards by property(false)
     }
 
     companion object {

@@ -77,6 +77,7 @@ Not covered for now. ACP tool updates carry a display title rather than an `mcp_
 - Chips are in tracked order, with Done chips moved to the end and dimmed. There's no timer that drops Done tickets; removing stays the user's call.
 - Overflow is measured by the page against the strip's width. Chips that don't fit fold into **All…**, Done chips first.
 - A parent whose subtickets this chat tracks is not shown in the strip; the popover and All… show it.
+- **Cards.** A view button after All… (`aria-pressed`, "Show ticket details" / "Show compact chips") switches the strip to cards: each 155–215px wide and three lines tall, with the dot, id and title (or "No title yet"), Claude's step, then the status in its colour followed by the pull request, the tracker's status, when it last changed and the other chats holding it. All… and the view button stack at the right. All… then lists the tickets as cards too, up to 560px wide, each with a status pill (Add for seen tickets) and who made the last change. The choice is the `ticketCards` setting, the same for every chat: the page sends `ticketView`, the IDE saves it and redraws the strip of every chat in every open project, and each `tickets` snapshot carries it as `cards`.
 
 ### Popover
 

@@ -252,5 +252,49 @@ window.runTicketsTests = function () {
     key(popover(), 'Escape');
   });
 
+  test('the view button switches the strip to cards and back, and the IDE is told', () => {
+    receive({ type: 'tickets', current: 'clickup:CU-1', tracked: [t('CU-1', { status: 'working', statusLabel: 'Working', step: 'Writing tests', pr: 'https://github.com/a/b/pull/57' })], seen: [] });
+    const view = () => strip().querySelector('.tview');
+    assert(view() && view().getAttribute('aria-pressed') === 'false', 'the view button shows, not pressed');
+    window.__sent.length = 0;
+    view().click();
+    assert(window.__sent.some((m) => m.type === 'ticketView' && m.cards === true), 'ticketView sent: ' + JSON.stringify(window.__sent));
+    assert(strip().classList.contains('cards') && view().getAttribute('aria-pressed') === 'true', 'the strip shows cards');
+    const card = chips()[0];
+    assert(card.classList.contains('tcard'), 'the chip is a card');
+    assert(card.querySelector('.title').textContent === 'T CU-1', 'the card shows the title');
+    assert(card.querySelector('.step').textContent === 'Writing tests', 'the card shows the step');
+    assert(card.querySelector('.meta').textContent === 'Working · PR #57', 'the card shows the status and facts: ' + card.querySelector('.meta').textContent);
+    assert(document.activeElement === view(), 'focus stays on the view button');
+    view().click();
+    assert(!strip().classList.contains('cards') && !chips()[0].classList.contains('tcard'), 'back to chips');
+  });
+
+  test('a snapshot with cards on shows cards, and All… lists cards with Add for seen tickets', () => {
+    receive({ type: 'tickets', cards: true, tracked: [t('CU-1', { status: 'blocked', statusLabel: 'Blocked' }), t('CU-2', { title: null })], seen: [t('CU-9', { status: null, statusLabel: null })] });
+    assert(chips().every((c) => c.classList.contains('tcard')), 'every chip is a card');
+    assert(chips()[1].querySelector('.title.untitled').textContent === 'No title yet', 'an untitled ticket says so');
+    strip().style.width = Math.round(2.5 * chips()[0].offsetWidth) + 'px';
+    try {
+      receive({ type: 'tickets', cards: true, tracked: [1, 2, 3, 4, 5].map((n) => t('CU-' + n)), seen: [] });
+      const folded = chips().filter((c) => c.hidden);
+      assert(folded.length > 0 && folded.every((c) => getComputedStyle(c).display === 'none'), 'cards that do not fit fold away');
+      assert(strip().scrollWidth <= strip().clientWidth, 'the rest fit: ' + strip().scrollWidth + ' > ' + strip().clientWidth);
+    } finally {
+      strip().style.width = '';
+    }
+    receive({ type: 'tickets', cards: true, tracked: [t('CU-1', { status: 'blocked', statusLabel: 'Blocked' }), t('CU-2', { title: null })], seen: [t('CU-9', { status: null, statusLabel: null })] });
+    more().click();
+    assert(popover().classList.contains('detailed'), 'All… lists cards');
+    assert(popover().querySelectorAll('.card').length === 3, 'one card per ticket');
+    assert(popover().querySelector('.card .pill.ts-blocked').textContent === 'Blocked', 'a tracked card shows its status');
+    assert(popover().querySelector('.card [data-add="clickup:CU-9"]'), 'a seen card offers Add');
+    key(popover(), 'Escape');
+    chips()[0].click();
+    assert(!popover().classList.contains('detailed'), 'a ticket popover is not a list');
+    key(popover(), 'Escape');
+    receive({ type: 'tickets', tracked: [], seen: [] });
+  });
+
   return results;
 };

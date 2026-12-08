@@ -13,9 +13,10 @@ class TicketMessagesTest {
     @Test fun snapshotCarriesEverythingThePopoverShows() {
         val json = TicketMessages.snapshot(
             TicketBook.ChatView(listOf(t), emptyList(), t.key), parentOf = { parent }, others = { listOf(TicketMessages.Other("Review fixes", "cu-412", true)) },
-            lastBy = { "Review fixes" }, self = "a",
+            lastBy = { "Review fixes" }, self = "a", cards = true,
         )
         assertEquals("tickets", json["type"]!!.jsonPrimitive.content)
+        assertEquals("true", json["cards"]!!.jsonPrimitive.content)
         assertEquals("clickup:t1", json["current"]!!.jsonPrimitive.content)
         val o = json["tracked"]!!.jsonArray.single().jsonObject
         assertEquals("in_review", o["status"]!!.jsonPrimitive.content)

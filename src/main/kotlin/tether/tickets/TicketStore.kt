@@ -84,6 +84,9 @@ class TicketStore : PersistentStateComponent<TicketStore.State> {
     /** Removes [key] from [session]'s list; see [TicketBook.remove]. */
     fun remove(session: String, key: TicketKey) = change(null) { if (it.remove(session, key)) setOf(key) else emptySet() }
 
+    /** Tells every listener to redraw everything, for a change outside the book such as how the strip shows tickets. */
+    fun refresh() = change(null) { emptySet() }
+
     /** Moves a chat's tickets from session [from] to [to]; see [TicketBook.moveChat]. */
     fun moveChat(from: String, to: String) = change(null) { it.moveChat(from, to); emptySet() }
 

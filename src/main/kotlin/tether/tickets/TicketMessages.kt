@@ -13,10 +13,15 @@ object TicketMessages {
 
     /**
      * The `tickets` message: [view]'s tracked and seen tickets, each with its parent's display id, the other chats
-     * holding it ([others]) and its last change, named by [lastBy] ("you" for the user, "this chat" for [self]).
+     * holding it ([others]) and its last change, named by [lastBy] ("you" for the user, "this chat" for [self]); and
+     * whether the strip shows [cards] instead of chips.
      */
-    fun snapshot(view: TicketBook.ChatView, parentOf: (TicketKey) -> Ticket?, others: (TicketKey) -> List<Other>, lastBy: (String) -> String?, self: String): JsonObject = buildJsonObject {
+    fun snapshot(
+        view: TicketBook.ChatView, parentOf: (TicketKey) -> Ticket?, others: (TicketKey) -> List<Other>, lastBy: (String) -> String?, self: String,
+        cards: Boolean,
+    ): JsonObject = buildJsonObject {
         put("type", "tickets")
+        put("cards", cards)
         view.current?.let { put("current", it.toString()) }
         putJsonArray("tracked") { view.tracked.forEach { add(entry(it, parentOf, others, lastBy, self)) } }
         putJsonArray("seen") { view.seen.forEach { add(entry(it, parentOf, others, lastBy, self)) } }

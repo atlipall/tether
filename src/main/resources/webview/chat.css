@@ -157,6 +157,7 @@ a:hover { text-decoration: underline; }
 .glyph-close { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 4.5l7 7M11.5 4.5l-7 7' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E"); }
 .glyph-chevron-right { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M6 3.5L10.5 8 6 12.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
 .glyph-chevron-down { --glyph: var(--glyph-chevron); }
+.glyph-cards { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round'%3E%3Crect x='1.75' y='3.75' width='5.5' height='8.5' rx='1.25'/%3E%3Crect x='8.75' y='3.75' width='5.5' height='8.5' rx='1.25'/%3E%3C/g%3E%3C/svg%3E"); }
 .glyph-alert { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 4.75v3.75M8 11.1h.01'/%3E%3C/g%3E%3C/svg%3E"); }
 .glyph-doc { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round'%3E%3Cpath d='M4 1.75h5.25L12.25 4.75v9.5H4z'/%3E%3Cpath d='M9 1.75v3.25h3.25'/%3E%3C/g%3E%3C/svg%3E"); }
 .glyph-copy { --glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='black' stroke-width='1.3' stroke-linejoin='round'%3E%3Crect x='5.5' y='5.5' width='8' height='8.5' rx='1.25'/%3E%3Cpath d='M10.5 3.5V3a1.25 1.25 0 0 0-1.25-1.25h-5.5A1.25 1.25 0 0 0 2.5 3v5.75A1.25 1.25 0 0 0 3.75 10H5.5' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E"); }
@@ -321,12 +322,33 @@ img.md-img { display: block; max-width: 100%; max-height: 400px; margin: 4px 0; 
 .skills-keys { margin-left: auto; color: var(--muted); font-size: .85em; }
 @media (prefers-contrast: more) { .skills-icon { opacity: 1; } .skills-popover { border-width: 2px; } }
 #tickets { display: flex; align-items: center; gap: 4px; margin: 0 10px 6px; min-width: 0; overflow: hidden; }
-#tickets[hidden], #tickets .tchip[hidden], .ticket-popover[hidden] { display: none; }
+#tickets[hidden], #tickets .tchip[hidden], #tickets .tchip.tcard[hidden], .ticket-popover[hidden] { display: none; }
 #tickets .tchip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 4px; background: transparent; color: inherit; font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; white-space: nowrap; cursor: pointer; flex: none; }
 #tickets .tchip:hover, #tickets .tchip[aria-expanded="true"] { background: var(--code-bg); }
 #tickets .tchip[aria-current="true"] { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
 #tickets .tchip.done { opacity: .55; }
 #tickets .tchip.more { font-family: inherit; color: var(--muted); }
+#tickets .side { display: flex; gap: 4px; flex: none; }
+#tickets .tview { display: inline-grid; place-items: center; width: 24px; height: 22px; padding: 0; border-radius: 4px; border-color: transparent; background: transparent; color: var(--muted); flex: none; }
+#tickets .tview:hover { background: var(--code-bg); color: var(--fg); }
+#tickets .tview[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#tickets .tview .glyph { width: 14px; height: 14px; }
+#tickets.cards { align-items: stretch; gap: 6px; }
+#tickets.cards .side { flex-direction: column; justify-content: space-between; }
+#tickets.cards .side .tchip.more { flex: 1; justify-content: center; }
+#tickets.cards .tview { width: auto; }
+#tickets .tchip.tcard { flex: 1 1 0; min-width: 155px; max-width: 215px; height: auto; display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 7px; row-gap: 2px; align-items: center; align-content: start; padding: 6px 9px; border-radius: 6px; background: var(--code-bg); font-family: inherit; font-size: inherit; text-align: left; white-space: normal; }
+#tickets .tchip.tcard:hover { border-color: color-mix(in srgb, var(--fg) 25%, var(--border)); }
+#tickets .tchip.tcard[aria-current="true"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+#tickets .tchip.tcard.done { opacity: .6; }
+.tcard .l1, .ticket-popover .card .l1 { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.tcard .l1 code, .ticket-popover .card .l1 code { color: var(--muted); flex: none; font-size: .92em; }
+.tcard .l1 .title, .ticket-popover .card .l1 .title { font-weight: 600; }
+.tcard .l1 .title.untitled, .ticket-popover .card .l1 .title.untitled { color: var(--muted); font-style: italic; font-weight: 400; }
+.tcard .step, .tcard .meta { grid-column: 2; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tcard .step { font-size: .92em; }
+.tcard .meta { color: var(--muted); font-size: .85em; }
+.tcard .meta .st { font-weight: 600; }
 .tdot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: currentColor; }
 .ts-working { color: var(--accent); }
 .ts-needs_you { color: var(--warn); }
@@ -364,8 +386,18 @@ img.md-img { display: block; max-width: 100%; max-height: 400px; margin: 4px 0; 
 .ticket-popover .row { display: grid; grid-template-columns: 10px 56px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 24px; padding: 0 6px; border-radius: 4px; }
 .ticket-popover .row:hover { background: var(--code-bg); }
 .ticket-popover .row.child { padding-left: 22px; }
-.ticket-popover .row .title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ticket-popover .row .title, .tcard .l1 .title, .ticket-popover .card .l1 .title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ticket-popover .row .what { color: var(--muted); }
+.ticket-popover.detailed .list { gap: 6px; margin: 0; }
+.ticket-popover .card { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 3px; align-items: center; padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); }
+.ticket-popover .card.current { border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+.ticket-popover .card.child { margin-left: 18px; }
+.ticket-popover .card.done { opacity: .6; }
+.ticket-popover .card .pill { font-size: .85em; padding: 0 8px; border-radius: 10px; border: 1px solid currentColor; white-space: nowrap; line-height: 18px; }
+.ticket-popover .card .step, .ticket-popover .card .meta { grid-column: 2 / 4; min-width: 0; overflow-wrap: anywhere; }
+.ticket-popover .card .meta { color: var(--muted); font-size: .9em; }
+.ticket-popover .card .add { min-height: 0; padding: 0 4px; }
+.ticket-popover .parent-head { display: flex; gap: 8px; align-items: baseline; color: var(--muted); font-size: .9em; padding: 4px 2px 0; }
 .ticket-popover .row button.link { min-height: 0; padding: 0 4px; }
 .msg.ticket-event { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); }
 .msg.ticket-event.elsewhere { border-style: dashed; background: transparent; }

@@ -28,6 +28,7 @@ import tether.image.PendingAttachments
 import tether.image.Prepared
 import tether.image.Uploads
 import tether.context.ContextNotes
+import tether.settings.TetherSettings
 import tether.session.Activity
 import tether.session.BackgroundProcess
 import tether.session.Agent
@@ -64,6 +65,7 @@ import com.intellij.util.ui.TextTransferable
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.LocalFileSystem
@@ -255,6 +257,7 @@ class ChatBridge(
             "openTurnChanges" -> turnDiffs(msg)?.let(showTurnChanges)
             "copy" -> post(copiedMessage(msg.long("reqId") ?: 0, copy(msg)))
             "ticketAdd", "ticketRemove", "ticketStatus" -> ticketRequest(msg)
+            "ticketView" -> showTicketCards(msg.bool("cards") == true)
             "switchChat" -> msg.str("name")?.let { name -> chats().firstOrNull { it.title == name } }?.let { ChatTabs.find(project)?.select(it) }
             "openUrl" -> msg.str("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let(BrowserUtil::browse)
             "findFiles" -> findFiles(msg.long("reqId") ?: 0, msg.str("query").orEmpty().take(MAX_FILE_QUERY))
@@ -549,6 +552,14 @@ class ChatBridge(
         }
     }
 
+    /** Remembers whether ticket strips show cards and, when that changed, redraws every open project's chats to match. */
+    private fun showTicketCards(cards: Boolean) {
+        val settings = TetherSettings.getInstance().state
+        if (settings.ticketCards == cards) return
+        settings.ticketCards = cards
+        ProjectManager.getInstance().openProjects.forEach { TicketStore.getInstance(it).refresh() }
+    }
+
     /**
      * Sends the page this chat's tickets and remembers the session they were for. A chat without a session yet has
      * none; the page keeps the strip hidden until the first snapshot. Any thread.
@@ -568,6 +579,7 @@ class ChatBridge(
                 },
                 lastBy = hub::chatName,
                 self = session,
+                cards = TetherSettings.getInstance().state.ticketCards,
             )
         }
         post(json.toString())

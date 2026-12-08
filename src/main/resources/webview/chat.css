@@ -401,4 +401,5 @@ img.md-img { display: block; max-width: 100%; max-height: 400px; margin: 4px 0; 
 .ticket-popover .row button.link { min-height: 0; padding: 0 4px; }
 .msg.ticket-event { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); }
 .msg.ticket-event.elsewhere { border-style: dashed; background: transparent; }
+body.tickets-off .msg.ticket-event { display: none; }
 .msg.ticket-event .what { color: var(--muted); }

@@ -296,5 +296,19 @@ window.runTicketsTests = function () {
     receive({ type: 'tickets', tracked: [], seen: [] });
   });
 
+  test('tickets turned off hide the strip and close the popover; turning them on shows them again', () => {
+    receive({ type: 'tickets', tracked: [t('CU-1')], seen: [] });
+    chips()[0].click();
+    receive({ type: 'item', item: { id: 'tk-off', kind: 'ticket', source: 'own', tickets: ['CU-1'], status: 'Working' } });
+    const row = document.querySelector('[data-id="tk-off"]') || [...document.querySelectorAll('.msg.ticket-event')].pop();
+    receive({ type: 'tickets', enabled: false });
+    assert(strip().hidden && popover().hidden, 'strip and popover hide');
+    assert(getComputedStyle(row).display === 'none', 'the log\'s ticket rows hide');
+    receive({ type: 'tickets', tracked: [t('CU-1')], seen: [] });
+    assert(!strip().hidden && chips().length === 1, 'the strip comes back');
+    assert(getComputedStyle(row).display !== 'none', 'and so do the rows');
+    receive({ type: 'tickets', tracked: [], seen: [] });
+  });
+
   return results;
 };

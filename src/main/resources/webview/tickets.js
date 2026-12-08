@@ -6,7 +6,9 @@
  * Done ones first. A chip opens a non-modal popover with the ticket's details and its actions; All… opens the same
  * popover listing every ticket, subtickets under their parent, and seen tickets with Add. The strip's view button
  * switches to cards: each chip shows the title, Claude's step, the status and the latest facts, and All… lists the
- * tickets as cards too. The IDE remembers the choice for every chat and sends it with each snapshot as `cards`.
+ * tickets as cards too. The IDE remembers the choice for every chat and sends it with each snapshot as `cards`. With
+ * tickets turned off in the settings the IDE sends `enabled: false`: the strip, its popover and the log's ticket rows
+ * hide until tickets are turned back on.
  *
  * Keys: Tab enters the strip once; Left, Right, Home and End move between the chips, All… and the view button; Enter or Space opens a chip's
  * popover and focuses its first control (a click focuses the popover itself, so no focus ring shows); Escape closes it
@@ -97,9 +99,20 @@ window.Tickets = (function () {
 
     /**
      * Takes a `tickets` snapshot: redraws the strip and the open popover, closing it if its ticket is gone. Focus inside
-     * the popover stays on the same control after the redraw, or moves to its first control when that one is gone.
+     * the popover stays on the same control after the redraw, or moves to its first control when that one is gone. A
+     * snapshot with `enabled: false` hides the strip, closes the popover and hides the log's ticket rows until tickets
+     * are turned back on.
      */
     function update(msg) {
+      document.body.classList.toggle('tickets-off', msg.enabled === false);
+      if (msg.enabled === false) {
+        close(false);
+        state = { tracked: [], seen: [], current: null, cards: state.cards };
+        hadChips = false;
+        strip.replaceChildren();
+        strip.hidden = true;
+        return;
+      }
       state = { tracked: msg.tracked || [], seen: msg.seen || [], current: msg.current || null, cards: msg.cards === true };
       renderStrip();
       if (!openFor) return;

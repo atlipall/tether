@@ -40,7 +40,8 @@ class ChatIdeHost(
     private val settings get() = TetherSettings.getInstance().state
 
     override val tools: List<McpTool> get() =
-        (if (settings.ideTools) readTools(this) + writeTools(this) + debuggerTools(this) else emptyList()) + BugReportTool(this) + trackTicket()
+        (if (settings.ideTools) readTools(this) + writeTools(this) + debuggerTools(this) else emptyList()) + BugReportTool(this) +
+            listOfNotNull(trackTicket().takeIf { settings.tickets })
 
     private fun trackTicket() = TrackTicketTool(TicketStore.getInstance(project), sessionId) { session ->
         project.serviceIfCreated<Chats>()?.all()?.firstOrNull { it.session.sessionId == session }?.title

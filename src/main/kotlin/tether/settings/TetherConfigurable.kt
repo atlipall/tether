@@ -3,6 +3,7 @@ package tether.settings
 import tether.cli.PermissionMode
 import tether.follow.CheckoutFollower
 import tether.power.SleepGuard
+import tether.tickets.TicketStore
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.project.ProjectManager
@@ -21,15 +22,18 @@ class TetherConfigurable : BoundConfigurable("Tether") {
 
     /**
      * Saves the form, re-themes open chats when the chat font size changed so it shows at once, applies the keep-awake
-     * settings to the open chats, and refreshes each open project's checkout follower; only projects whose chat tool window is open have one.
+     * settings to the open chats, refreshes each open project's checkout follower (only projects whose chat tool window
+     * is open have one), and redraws every open chat's tickets and tab title when tickets were turned on or off.
      */
     override fun apply() {
         val fontPercentBefore = state.chatFontPercent
+        val ticketsBefore = state.tickets
         super.apply()
         if (state.chatFontPercent != fontPercentBefore) Theme.changed()
         SleepGuard.getInstance().refresh()
         ProjectManager.getInstance().openProjects.forEach { project ->
             project.serviceIfCreated<CheckoutFollower>()?.refresh()
+            if (state.tickets != ticketsBefore) project.serviceIfCreated<TicketStore>()?.refresh()
         }
     }
 
@@ -92,6 +96,11 @@ class TetherConfigurable : BoundConfigurable("Tether") {
                 checkBox("Let Claude use IDE tools")
                     .bindSelected({ state.ideTools }, { state.ideTools = it })
                     .comment("Diagnostics and Find Usages, which never ask, plus quick fixes, Rename and Move, which ask like Claude's own edits. Applies to new or restarted chats.")
+            }
+            row {
+                checkBox("Track tickets in chats")
+                    .bindSelected({ state.tickets }, { state.tickets = it })
+                    .comment("Shows the tracker tickets a chat works on above the message box, and lets Claude add them and set their status. Turning it off hides them at once and keeps them for later; Claude's ticket tool goes away in new or restarted chats.")
             }
             row {
                 checkBox("Check Claude's edits for errors")

@@ -260,10 +260,11 @@ class Chats(private val project: Project) : Disposable {
         val settings = TetherSettings.getInstance().state
         val claudePath = settings.claudePath.orEmpty()
         val extraArgs = ParametersListUtil.parse(settings.extraArgs.orEmpty())
+        val tickets = settings.tickets
         return ClaudeProcess(File(launch.cwd)) {
             val env = EnvironmentUtil.getEnvironmentMap()
             val binary = ClaudeBinary.find(claudePath, env) ?: throw ClaudeNotFoundException()
-            Launch(ClaudeCommand.build(binary, launch, extraArgs), env)
+            Launch(ClaudeCommand.build(binary, launch, extraArgs, tickets), env)
         }
     }
 

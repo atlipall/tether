@@ -27,6 +27,12 @@ object TicketMessages {
         putJsonArray("seen") { view.seen.forEach { add(entry(it, parentOf, others, lastBy, self)) } }
     }
 
+    /** The `tickets` message while tickets are off in the settings: the page hides the strip and closes its popover. */
+    fun off(): JsonObject = buildJsonObject {
+        put("type", "tickets")
+        put("enabled", false)
+    }
+
     /** One ticket as the page shows it: see [snapshot] for what [parentOf], [others], [lastBy] and [self] supply. */
     private fun entry(t: Ticket, parentOf: (TicketKey) -> Ticket?, others: (TicketKey) -> List<Other>, lastBy: (String) -> String?, self: String) = buildJsonObject {
         put("key", t.key.toString())

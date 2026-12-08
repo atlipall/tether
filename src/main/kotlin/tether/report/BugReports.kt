@@ -70,6 +70,7 @@ object BugReports {
             "edit checks" to settings.checkEdits,
             "editor context" to settings.attachEditorContext,
             "follow checkout" to settings.followCheckout,
+            "tickets" to settings.tickets,
         ).forEach { (name, on) -> add("$name ${if (on) "on" else "off"}") }
         settings.defaultMode?.takeIf { it.isNotBlank() }?.let { add("default mode $it") }
         if (!settings.extraArgs.isNullOrBlank()) add("extra CLI arguments set")

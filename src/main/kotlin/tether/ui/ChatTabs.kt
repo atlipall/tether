@@ -6,6 +6,7 @@ import tether.session.Chat
 import tether.session.ChatSpec
 import tether.session.Chats
 import tether.session.Transcript
+import tether.tickets.TicketHub
 import tether.tickets.TicketMessages
 import tether.tickets.TicketStore
 import com.intellij.openapi.application.ApplicationManager
@@ -54,9 +55,10 @@ class ChatTabs(private val project: Project, private val toolWindow: ToolWindow)
         return chat
     }
 
-    /** The tab's name: the chat's title and its current ticket. */
+    /** The tab's name: the chat's title and its current ticket, unless tickets are off in the settings. */
     private fun tabTitle(chat: Chat): String {
-        val current = chat.session.sessionId?.let { s -> TicketStore.getInstance(project).read { it.current(s) } }
+        val current = chat.session.sessionId?.takeIf { TicketHub.enabled() }
+            ?.let { s -> TicketStore.getInstance(project).read { it.current(s) } }
         return TicketMessages.tabTitle(chat.title, current)
     }
 

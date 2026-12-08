@@ -561,12 +561,14 @@ class ChatBridge(
     }
 
     /**
-     * Sends the page this chat's tickets and remembers the session they were for. A chat without a session yet has
-     * none; the page keeps the strip hidden until the first snapshot. Any thread.
+     * Sends the page this chat's tickets and remembers the session they were for, or [TicketMessages.off] while tickets
+     * are off in the settings. A chat without a session yet has none; the page keeps the strip hidden until the first
+     * snapshot. Any thread.
      */
     private fun postTickets() {
         val session = chat.session.sessionId ?: return
         ticketsSession = session
+        if (!TicketHub.enabled()) return post(TicketMessages.off().toString())
         val hub = TicketHub.getInstance(project)
         val json = TicketStore.getInstance(project).read { book ->
             TicketMessages.snapshot(

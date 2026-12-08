@@ -1,5 +1,6 @@
 package tether.tickets
 
+import tether.settings.TetherSettings
 import tether.session.Chat
 import tether.session.ChatItem.TicketEvent
 import tether.session.ChatItem.TicketEvent.Source
@@ -51,8 +52,12 @@ class TicketHub(private val project: Project) {
         }
     }
 
-    /** A tool in [chat] finished: spot tickets in its result, or show `track_ticket`'s reply as a row. Background thread. */
+    /**
+     * A tool in [chat] finished: spot tickets in its result, or show `track_ticket`'s reply as a row. Does nothing while
+     * tickets are off in the settings. Background thread.
+     */
     fun toolOutput(chat: Chat, name: String, content: String) {
+        if (!enabled()) return
         if (name == TrackTicketTool.FULL_NAME) {
             TicketEvents.fromReply(nextId(), content)?.let(chat::addItem)
             return
@@ -61,11 +66,15 @@ class TicketHub(private val project: Project) {
         store.spot(session, name, content)
     }
 
-    /** The ticket note for [chat]'s next message, or null. */
-    fun note(chat: Chat): String? = chat.session.sessionId?.let(notes::note)
+    /** The ticket note for [chat]'s next message, or null; always null while tickets are off in the settings. */
+    fun note(chat: Chat): String? = if (enabled()) chat.session.sessionId?.let(notes::note) else null
 
-    /** A status change made by another chat or the user, on a ticket [chat] tracks, as a dashed row in its log. */
+    /**
+     * A status change made by another chat or the user, on a ticket [chat] tracks, as a dashed row in its log; none
+     * while tickets are off in the settings.
+     */
     private fun showElsewhere(chat: Chat, change: TicketStore.Change) {
+        if (!enabled()) return
         val by = change.by ?: return
         val session = chat.session.sessionId ?: return
         if (by == session) return
@@ -82,5 +91,8 @@ class TicketHub(private val project: Project) {
     companion object {
         /** The project's hub. */
         fun getInstance(project: Project): TicketHub = project.service()
+
+        /** Whether tickets are on in the settings (Track tickets in chats); see `TetherSettings.State.tickets`. */
+        fun enabled(): Boolean = TetherSettings.getInstance().state.tickets
     }
 }

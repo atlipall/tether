@@ -17,6 +17,7 @@ When Claude is asked to work through a ticket's subtickets, the chat shows the s
 3. **Tether only reads the tracker.** It never writes to the tracker. Claude sets tracker statuses through the tracker's MCP, so status mapping stays with Claude.
 4. **Claude declares, Tether spots.** Claude calls `mcp__tether__track_ticket` to add tickets and set their status. Tether also spots ticket-shaped MCP tool results, which become *seen* tickets and keep titles and tracker statuses current.
 5. **Statuses:** Working, Needs you, In review, Blocked, Queued, Done. The tracker's own status is a separate grey tag.
+6. **It can be turned off.** Settings > Tether > Claude > **Track tickets in chats** (`TetherSettings.tickets`, on by default). Off hides every chat's strip, popover and ticket rows in the log at once (snapshots become `{type: "tickets", enabled: false}`), adds no rows for other chats' changes, drops the current ticket from tab titles, stops spotting tickets in tool results and stops ticket notes. `track_ticket` and its `--append-system-prompt` line are left out of chats started or restarted after. Stored tickets are kept, so turning it back on shows them again.
 
 ## Components (`tether/tickets/`)
 

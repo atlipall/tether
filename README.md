@@ -152,6 +152,7 @@ Settings → Tools → **Tether**, or the gear in the Tether title bar:
 | Default permission mode | the CLI's own setting |
 | Extra CLI arguments (e.g. `--model sonnet`) | none |
 | Let Claude use IDE tools | on (new or restarted chats) |
+| Track tickets in chats | on (the strip at once; Claude's ticket tool in new or restarted chats) |
 | Check Claude's edits for errors | on (new or restarted chats) |
 | **ACP agent** | |
 | Command | `hermes acp` |

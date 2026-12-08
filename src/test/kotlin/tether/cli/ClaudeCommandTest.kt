@@ -16,6 +16,10 @@ class ClaudeCommandTest {
     @Test fun theSystemPromptNamesTrackTicket() =
         assertTrue(TetherPrompt.TEXT.contains("mcp__tether__track_ticket"))
 
+    @Test fun ticketsOffLeavesOutTheTicketPrompt() = assertEquals(
+        base.dropLast(2),
+        ClaudeCommand.build("/bin/claude", SessionLaunch(null, null, "/p"), emptyList(), tickets = false))
+
     @Test fun newSessionWithoutMode() =
         assertEquals(base, ClaudeCommand.build("/bin/claude", SessionLaunch(null, null, "/p"), emptyList()))
 

@@ -51,6 +51,18 @@ class BugReportToolTest : BasePlatformTestCase() {
         }
     }
 
+    fun testTrackTicketIsNotLentWithTicketsOff() {
+        val state = TetherSettings.getInstance().state
+        val before = state.tickets
+        state.tickets = false
+        try {
+            val dir = project.basePath!!
+            assertFalse(ChatIdeHost(project, dir, cwd = { dir }).tools.any { it.name == "track_ticket" })
+        } finally {
+            state.tickets = before
+        }
+    }
+
     fun testTheRealReportIsCollectedFromTheIde() {
         val text = BugReports.collect("Something odd").markdown()
         assertTrue(text, text.startsWith("Something odd\n\n### Environment"))

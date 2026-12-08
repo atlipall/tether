@@ -44,6 +44,12 @@ class TetherSettings : SimplePersistentStateComponent<TetherSettings.State>(Stat
         var findScopeSaved by property(false)
         /** The user's own Find in Files default scope (null: none) to put back; see `SearchDefaults`. */
         var savedFindScope by string(null)
+        /**
+         * Tether follows the tickets chats work on: the ticket strip, tickets spotted in tool results, ticket notes,
+         * the current ticket in tab titles, and Claude's `track_ticket` tool and its system-prompt line (those two for
+         * chats started or restarted after). Off keeps the tickets already tracked, for when it is turned back on.
+         */
+        var tickets by property(true)
         /** Every chat's ticket strip shows cards (title, step, status and facts) instead of compact chips. */
         var ticketCards by property(false)
     }

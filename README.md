@@ -14,7 +14,7 @@ already has (e.g. your Claude Pro subscription). The plugin never reads, stores 
   permission mode (Ask before edits / Accept edits / Plan / Auto), model and effort are in the
   header. Model and effort change the running session at once; a reopened chat keeps its mode,
   model and effort.
-- **Several chats at once.** One tab per chat, each with its own agent process. The `+` button opens a draft in this project; no process starts until its first message. **Chat in Worktree…** (the branch icon) offers a new git worktree (`claude --worktree <name>`) or an existing one. The clock icon lists past Claude sessions of the project and its worktrees as cards to resume, newest first, with a row into the archived ones.
+- **Several chats at once.** One tab per chat, each with its own agent process. The `+` button opens a draft in this project; no process starts until its first message. **Chat in Worktree…** (the branch icon) starts a chat in a new git worktree (`claude --worktree <name>`), or offers the existing worktrees too when there are any. The clock icon lists past Claude sessions of the project and its worktrees as cards to resume, newest first, with a row into the archived ones.
 - **The IDE follows the selected chat.** Selecting a worktree chat switches the Project view to that
   checkout's scope, swaps open editors to the same files in that checkout (caret kept), and defaults
   Find in Files to it. A chat whose checkout the IDE isn't showing says which one it is

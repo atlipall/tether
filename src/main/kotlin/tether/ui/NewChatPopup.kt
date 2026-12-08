@@ -26,7 +26,10 @@ import javax.swing.text.DocumentFilter
  * transcript files); [place] shows them.
  */
 object NewChatPopup {
-    /** The worktrees to chat in, or a note that there are none without git. */
+    /**
+     * The worktrees to chat in, or a note that there are none without git. With no existing worktrees the only choice
+     * is a new one, so its name is asked for straight away instead of through a one-row menu.
+     */
     fun show(project: Project, tabs: ChatTabs, place: (JBPopup) -> Unit) {
         val chats = Chats.getInstance(project)
         background(project, { chats.worktrees.list() }, failed = "Couldn't list this project's worktrees") { worktrees ->
@@ -35,9 +38,14 @@ object NewChatPopup {
                 return@background
             }
             val choices = NewChatChoices.build(chats.projectDir, worktrees)
-            place(listPopup(project, "Chat in Worktree", choices, NewChatChoice::text) { choice ->
-                chosen(project, tabs, choice, worktrees)
-            })
+            val only = choices.singleOrNull()
+            if (only != null) {
+                chosen(project, tabs, only, worktrees)
+            } else {
+                place(listPopup(project, "Chat in Worktree", choices, NewChatChoice::text) { choice ->
+                    chosen(project, tabs, choice, worktrees)
+                })
+            }
         }
     }
 

@@ -11,27 +11,20 @@ class NewChatChoicesTest {
     private val wt = Worktree("/p/.claude/worktrees/wt-1", "worktree-wt-1", isMain = false)
     private val detached = Worktree("/elsewhere/co", null, isMain = false)
 
-    @Test fun withoutGitOffersProjectAndResumeOnly() = assertEquals(
-        listOf(NewChatChoice.Open("In this project", ChatSpec.inProject("/p")), NewChatChoice.Resume, NewChatChoice.Archived),
-        NewChatChoices.build("/p", null))
-
     @Test fun withGitOffersNewWorktreeAndEachLinkedWorktree() = assertEquals(
         listOf(
-            NewChatChoice.Open("In this project", ChatSpec.inProject("/p")),
             NewChatChoice.NewWorktree,
             NewChatChoice.Open("In worktree wt-1 (worktree-wt-1)", ChatSpec("wt-1", "/p/.claude/worktrees/wt-1")),
             NewChatChoice.Open("In worktree co", ChatSpec("co", "/elsewhere/co")),
-            NewChatChoice.Resume,
-            NewChatChoice.Archived,
         ),
         NewChatChoices.build("/p", listOf(main, wt, detached)))
 
     @Test fun worktreeThatIsTheProjectItselfIsNotListed() = assertEquals(
-        listOf(NewChatChoice.Open("In this project", ChatSpec.inProject("/p/wt")), NewChatChoice.NewWorktree, NewChatChoice.Resume, NewChatChoice.Archived),
+        listOf(NewChatChoice.NewWorktree),
         NewChatChoices.build("/p/wt", listOf(Worktree("/p", "main", true), Worktree("/p/wt", "feature", false))))
 
     @Test fun worktreeSpelledDifferentlyFromTheProjectIsNotListed() = assertEquals(
-        listOf(NewChatChoice.Open("In this project", ChatSpec.inProject("/p/wt")), NewChatChoice.NewWorktree, NewChatChoice.Resume, NewChatChoice.Archived),
+        listOf(NewChatChoice.NewWorktree),
         NewChatChoices.build("/p/wt", listOf(Worktree("/p/wt/", "feature", false), Worktree("/p/./wt", "feature", false))))
 
     @Test fun openChatForFindsTheChatHoldingTheSession() {
@@ -41,16 +34,28 @@ class NewChatChoicesTest {
         assertEquals(null, NewChatChoices.openChatFor("s1", emptyList<Pair<String?, String>>()))
     }
 
-    @Test fun resumeTextMarksSessionsOpenInATab() = assertEquals(
-        "hello · main · T7 · open",
-        NewChatChoices.resumeText(SessionSummary("s", "hello", 7, "/p"), "/p", isOpen = true) { "T$it" })
-
-    @Test fun resumeTextShowsTitleFolderAndTime() {
+    @Test fun historyCardsShowTheCheckoutEachSessionRanIn() {
+        val inProject = SessionSummary("a", "hello", 7, "/p/")
+        val inWorktree = SessionSummary("b", "fix bug", 5, "/p/.claude/worktrees/wt-1", customTitle = "Login fix")
         assertEquals(
-            "fix bug · wt-1 · T5",
-            NewChatChoices.resumeText(SessionSummary("s", "fix bug", 5, "/p/.claude/worktrees/wt-1"), "/p") { "T$it" })
-        assertEquals("hello · main · T7", NewChatChoices.resumeText(SessionSummary("s", "hello", 7, "/p"), "/p") { "T$it" })
-        assertEquals("Login fix · main · T7",
-            NewChatChoices.resumeText(SessionSummary("s", "hello", 7, "/p", customTitle = "Login fix"), "/p") { "T$it" })
+            listOf(
+                HistoryRow.Session(inProject, "main", inWorktree = false),
+                HistoryRow.Session(inWorktree, "wt-1", inWorktree = true),
+                HistoryRow.Archived,
+            ),
+            NewChatChoices.history(listOf(inProject, inWorktree), "/p", archived = false))
     }
+
+    @Test fun worktreeNamedMainIsStillAWorktree() =
+        assertEquals(true, NewChatChoices.card(SessionSummary("a", "x", 1, "/p/.claude/worktrees/main"), "/p").inWorktree)
+
+    @Test fun pastSessionsAlwaysOfferTheArchivedOnes() =
+        assertEquals(listOf(HistoryRow.Archived), NewChatChoices.history(emptyList(), "/p", archived = false))
+
+    @Test fun archivedListHasNoArchivedRow() =
+        assertEquals(emptyList<HistoryRow>(), NewChatChoices.history(emptyList(), "/p", archived = true))
+
+    @Test fun searchMatchesTheCustomTitleAndPlace() = assertEquals(
+        "Login fix wt-1",
+        NewChatChoices.card(SessionSummary("b", "x", 5, "/p/wt-1", customTitle = "Login fix"), "/p").searchText)
 }

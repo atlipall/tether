@@ -70,7 +70,7 @@ class SessionStore(private val claudeHome: File) {
             .toList()
 
     /** Sessions of every folder, newest first. Folders that map to the same project dir are read once. */
-    fun listAll(folders: List<String>, limit: Int = 50, archived: Boolean = false): List<SessionSummary> =
+    fun listAll(folders: List<String>, limit: Int = LIST_LIMIT, archived: Boolean = false): List<SessionSummary> =
         folders.distinctBy { projectDir(it) }
             .flatMap { list(it, limit, archived) }
             .sortedByDescending { it.modifiedMillis }
@@ -307,6 +307,9 @@ class SessionStore(private val claudeHome: File) {
 
 
     companion object {
+        /** How many sessions a listing returns unless asked for more: enough for a popup to scroll through. */
+        const val LIST_LIMIT = 50
+
         private val NON_ALNUM = Regex("[^A-Za-z0-9]")
         const val IMAGE_MARK = "[image]"
         /** Shown where Claude Code compacted the conversation, in place of the summary it wrote. */

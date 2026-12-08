@@ -11,7 +11,6 @@ import tether.tickets.TicketMessages
 import tether.tickets.TicketStore
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
 import com.intellij.openapi.wm.ToolWindow
@@ -91,9 +90,6 @@ class ChatTabs(private val project: Project, private val toolWindow: ToolWindow)
     fun newChat() {
         open(chats.mainSpec())
     }
-
-    /** Shows the popup of checkouts and past sessions; [place] positions it. */
-    fun chooseWorkspace(place: (JBPopup) -> Unit) = NewChatPopup.show(project, this, place)
 
     companion object {
         val CHAT: Key<Chat> = Key.create("tether.chat")

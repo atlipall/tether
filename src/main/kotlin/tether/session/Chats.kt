@@ -223,8 +223,15 @@ class Chats(private val project: Project) : Disposable {
      */
     fun archivable(): List<SessionSummary> {
         val open = openSessionIds(Agent.CLAUDE.id)
-        return store.listAll(worktrees.knownFolders(worktrees.list()), limit = Int.MAX_VALUE).filterNot { it.id in open }
+        return pastSessions(limit = Int.MAX_VALUE).filterNot { it.id in open }
     }
+
+    /**
+     * The past sessions of the project and its worktrees, newest first, or with [archived] the archived ones. Off the
+     * EDT (runs git, reads every transcript).
+     */
+    fun pastSessions(archived: Boolean = false, limit: Int = SessionStore.LIST_LIMIT): List<SessionSummary> =
+        store.listAll(worktrees.knownFolders(worktrees.list()), archived = archived, limit = limit)
 
     /**
      * Archives [sessions], keeping their names, except any opened in a tab since they were listed: its chat would

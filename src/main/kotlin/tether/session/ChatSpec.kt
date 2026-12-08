@@ -79,7 +79,10 @@ object ChatNames {
 
     /** `main` for the project folder, otherwise the folder's name (a worktree name). */
     fun folderLabel(folder: String, projectDir: String): String =
-        if (canonicalPath(folder) == canonicalPath(projectDir)) ChatSpec.MAIN else lastSegment(folder)
+        if (isProjectFolder(folder, projectDir)) ChatSpec.MAIN else lastSegment(folder)
+
+    /** Whether [folder] is the project folder itself rather than a worktree, however either path is spelled. */
+    fun isProjectFolder(folder: String, projectDir: String): Boolean = canonicalPath(folder) == canonicalPath(projectDir)
 
     /**
      * A project-folder chat ([ChatSpec.MAIN]) is named after the checked-out branch, if any (as

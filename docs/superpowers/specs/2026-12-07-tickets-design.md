@@ -80,7 +80,7 @@ Not covered for now. ACP tool updates carry a display title rather than an `mcp_
 
 ### Popover
 
-Modelled on the skills popover: a non-modal `role="dialog"` anchored to its chip, closed by its Close button (top right), Esc, a click outside or opening another chip.
+Modelled on the skills popover: a non-modal `role="dialog"` anchored to its chip (above it, at most 440px wide, kept inside the page and moved with the strip when the layout changes, always opening scrolled to its top), closed by its Close button (top right), Esc, a click outside or opening another chip.
 
 - Content: title, status and tracker status, step, PR link, "Part of CU-400" for a subticket, "Also in: <chat> · <worktree>", plus "current ticket" when it is that chat's current one (status is shared, so it isn't repeated; each chat name is a link that switches to its tab), last change (when, which chat or "you").
 - A status menu to set the status, for Claude and ACP chats alike.
@@ -90,7 +90,7 @@ Modelled on the skills popover: a non-modal `role="dialog"` anchored to its chip
 ### Keyboard and focus
 
 - Roving tabindex: Tab enters the strip once; Left/Right, Home, End move between chips.
-- Enter or Space opens the popover and focuses its first control. Esc closes it and returns focus to the chip. Tab past the last control closes it.
+- Enter or Space opens the popover and focuses its first control; a click opens it with focus on the popover itself, so no focus ring shows on a control the user didn't pick. Esc closes it and returns focus to the chip. Tab past the last control closes it.
 
 ### Colour
 

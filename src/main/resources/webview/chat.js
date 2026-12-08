@@ -121,6 +121,17 @@
 
   function send(msg) { if (window.__send) window.__send(JSON.stringify(msg)); }
 
+  /**
+   * Puts [popover] just above [anchor] (a rect read before this call, so placing forces no extra layout): starting at
+   * its left edge, at most [maxWidth] wide, and [margin] clear of the page's sides.
+   */
+  function placeAbove(popover, anchor, maxWidth, margin) {
+    const width = Math.min(maxWidth, innerWidth - 2 * margin);
+    popover.style.width = width + 'px';
+    popover.style.left = Math.max(margin, Math.min(anchor.left, innerWidth - width - margin)) + 'px';
+    popover.style.bottom = (innerHeight - anchor.top + 4) + 'px';
+  }
+
   function h(tag, attrs, ...children) {
     const el = document.createElement(tag);
     trusted.add(el);
@@ -2179,10 +2190,13 @@
   modelBtn.addEventListener('click', openModelDialog);
   modelDialog.addEventListener('click', closeOnBackdropClick);
   attachBtn.addEventListener('click', () => send({ type: 'pickFiles' }));
-  const tickets = window.Tickets.install(document.getElementById('tickets'), document.getElementById('ticket-popover'), { h, send });
+  const tickets = window.Tickets.install(document.getElementById('tickets'), document.getElementById('ticket-popover'), {
+    h, send, placeAbove, movers: ['composer', 'activity', 'attachments'].map((id) => document.getElementById(id)),
+  });
   const skills = window.Skills.install(skillsBtn, document.getElementById('skills-popover'), {
     h,
     send,
+    placeAbove,
     mac,
     focusItem: focusMenuItem,
     request: (msg, onReply) => send({ ...msg, reqId: expectReply(onReply) }),

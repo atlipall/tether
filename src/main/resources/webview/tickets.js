@@ -7,8 +7,8 @@
  * popover listing every ticket, subtickets under their parent, and seen tickets with Add.
  *
  * Keys: Tab enters the strip once; Left, Right, Home and End move between chips; Enter or Space opens a chip's
- * popover and focuses its first control; Escape closes it and gives focus back to the chip; Tab past the popover's
- * last control closes it.
+ * popover and focuses its first control (a click focuses the popover itself, so no focus ring shows); Escape closes it
+ * and gives focus back to the chip; Tab past the popover's last control closes it.
  */
 window.Tickets = (function () {
   'use strict';
@@ -22,18 +22,30 @@ window.Tickets = (function () {
   /** The popover's controls, in focus order. */
   const CONTROLS = 'button:not([hidden]), a[href], select';
 
+  /** The popover's widest, so it reads as a callout from its chip rather than a panel across the chat. */
+  const POPOVER_MAX_WIDTH = 440;
+
+  /** The gap between the popover and the page's sides. */
+  const POPOVER_MARGIN = 10;
+
   /**
-   * Wires [strip] and [popover]. `ui` gives the page's helpers: `h(tag, attrs, ...children)` makes a trusted element
-   * and `send(msg)` posts to the IDE. Returns `{ update(msg), renderEvent(el, item), close(refocus) }`.
+   * Wires [strip] and [popover]. `ui` gives the page's helpers: `h(tag, attrs, ...children)` makes a trusted element,
+   * `send(msg)` posts to the IDE, `placeAbove(popover, rect, maxWidth, margin)` puts a popover above a rect, and
+   * `movers` are the elements below the strip whose size changes move it. Returns
+   * `{ update(msg), renderEvent(el, item), close(refocus) }`.
    */
   function install(strip, popover, ui) {
-    const { h, send } = ui;
+    const { h, send, placeAbove, movers } = ui;
+    const following = new ResizeObserver(() => { if (openFor) place(); });
+    [strip, ...(movers || [])].filter(Boolean).forEach((el) => following.observe(el));
     let state = { tracked: [], seen: [], current: null };
     let openFor = null;
     /** Whether this chat has shown a chip, so a strip emptied by removals keeps All… for adding tickets back. */
     let hadChips = false;
 
-    const dot = (status) => h('span', { class: 'tdot ts-' + (status || 'none'), 'aria-hidden': 'true' });
+    /** The classes of a dot that shows [status] in its colour. */
+    const dotClass = (status) => 'tdot ts-' + (status || 'none');
+    const dot = (status) => h('span', { class: dotClass(status), 'aria-hidden': 'true' });
     /** A chip's accessible name: its id and status, with the step when there is one. */
     const label = (t) => t.displayId + ', ' + (t.statusLabel || 'No status') + (t.step ? ': ' + t.step : '');
     /** A chip's hover text: its id and title, then its status and step on the next line. */
@@ -57,7 +69,8 @@ window.Tickets = (function () {
       if (openFor !== 'all' && !t) { close(popover.contains(document.activeElement)); return; }
       const focused = popover.contains(document.activeElement) ? controlSelector(document.activeElement) : null;
       if (t) renderTicket(t); else renderAll();
-      if (focused) (popover.querySelector(focused) || popover.querySelector(CONTROLS) || popover).focus();
+      place();
+      if (focused) (popover.querySelector(focused) || popover.querySelector(CONTROLS) || popover).focus({ preventScroll: true });
     }
 
     /** A selector that finds popover control [el] again after a redraw: by its tag and the data attribute naming it. */
@@ -117,20 +130,30 @@ window.Tickets = (function () {
     /** The chip for ticket [key], or All… for `all`. */
     function chipFor(key) { return strip.querySelector('.tchip[data-key="' + CSS.escape(key) + '"]'); }
 
-    /** Opens the popover for ticket [key], or for the full list when [key] is `all`, and focuses its first control. */
-    function open(key) {
+    /**
+     * Opens the popover for ticket [key], or for the full list when [key] is `all`, scrolled to its top. From the
+     * keyboard ([byKeyboard]) it focuses its first control; from a click it focuses the popover itself, so Tab still
+     * reaches the controls but no focus ring shows on a control the user didn't pick.
+     */
+    function open(key, byKeyboard) {
       openFor = key;
       strip.querySelectorAll('.tchip').forEach((c) => c.setAttribute('aria-expanded', String(c.dataset.key === key)));
       if (key === 'all') renderAll(); else renderTicket(find(key));
       popover.hidden = false;
+      popover.scrollTop = 0;
       place();
-      const first = popover.querySelector(CONTROLS);
-      if (first) first.focus();
+      const first = byKeyboard && popover.querySelector(CONTROLS);
+      (first || popover).focus({ preventScroll: true });
     }
 
-    /** Puts the popover just above the strip, across the page's width. */
+    /**
+     * Puts the popover just above its chip, or above the strip's start when the chip is folded away, kept inside the
+     * page. Runs again whenever the page, the strip or one of the [movers] below it changes size, so the popover
+     * follows the strip.
+     */
     function place() {
-      popover.style.bottom = (window.innerHeight - strip.getBoundingClientRect().top + 4) + 'px';
+      const chip = chipFor(openFor);
+      placeAbove(popover, (chip && !chip.hidden ? chip : strip).getBoundingClientRect(), POPOVER_MAX_WIDTH, POPOVER_MARGIN);
     }
 
     /** Closes the popover, giving focus back to its chip when [refocus] is set. */
@@ -146,7 +169,10 @@ window.Tickets = (function () {
       }
     }
 
-    /** A pop-up menu of [STATUSES] for ticket [t] that sends `ticketStatus` on change. */
+    /**
+     * A pop-up menu of [STATUSES] for ticket [t] that sends `ticketStatus` on change, in a box that draws its arrow and
+     * the status's coloured dot, which follows the menu as soon as the user picks.
+     */
     function statusMenu(t) {
       const select = h('select', { 'aria-label': 'Status of ' + t.displayId });
       if (!t.status) select.append(h('option', { value: '', disabled: true, selected: true }, 'No status'));
@@ -155,8 +181,12 @@ window.Tickets = (function () {
         if (id === t.status) option.selected = true;
         select.append(option);
       }
-      select.addEventListener('change', () => send({ type: 'ticketStatus', key: t.key, status: select.value }));
-      return select;
+      const statusDot = dot(t.status);
+      select.addEventListener('change', () => {
+        statusDot.className = dotClass(select.value);
+        send({ type: 'ticketStatus', key: t.key, status: select.value });
+      });
+      return h('span', { class: 'select-box' }, statusDot, select);
     }
 
     /** A pull request as given: a link when it is an address, plain text such as `#57` otherwise. */
@@ -187,8 +217,9 @@ window.Tickets = (function () {
       if (t.lastChange) rows.push(h('dt', {}, 'Last change'), h('dd', {}, t.lastChange.by + ' · ' + ago(t.lastChange.at)));
       const actions = h('div', { class: 'actions' });
       if (t.url) actions.append(h('button', { 'data-act': 'open' }, 'Open in Tracker'));
-      actions.append(h('button', { 'data-act': 'mention' }, 'Show Last Mention'), h('button', { 'data-act': 'remove' }, 'Remove from Chat'));
-      popover.replaceChildren(h('div', { class: 'head' }, h('code', {}, t.displayId), h('strong', {}, t.title || '')), h('dl', {}, ...rows), actions, closeButton());
+      actions.append(h('button', { 'data-act': 'mention' }, 'Show Last Mention'), h('button', { class: 'remove', 'data-act': 'remove' }, 'Remove from Chat'));
+      const head = h('div', { class: 'head' + (t.title ? '' : ' untitled') }, h('code', {}, t.displayId), t.title ? h('strong', {}, t.title) : null);
+      popover.replaceChildren(head, h('dl', {}, ...rows), actions, closeButton());
       popover.dataset.key = t.key;
     }
 
@@ -229,7 +260,8 @@ window.Tickets = (function () {
     function renderAll() {
       popover.setAttribute('aria-label', 'All tickets in this chat');
       const seen = state.seen.length ? [h('div', { class: 'group' }, 'Seen'), ...state.seen.map((t) => listRow(t, false))] : [];
-      popover.replaceChildren(h('div', { class: 'head' }, h('strong', {}, 'Tickets in this chat')), h('div', { class: 'group' }, 'Tracked'), ...trackedRows(), ...seen, closeButton());
+      const list = h('div', { class: 'list' }, h('div', { class: 'group' }, 'Tracked'), ...trackedRows(), ...seen);
+      popover.replaceChildren(h('div', { class: 'head' }, h('strong', {}, 'Tickets in this chat')), list, closeButton());
       delete popover.dataset.key;
     }
 
@@ -252,7 +284,7 @@ window.Tickets = (function () {
     strip.addEventListener('click', (e) => {
       const chip = e.target.closest('.tchip');
       if (!chip) return;
-      if (openFor === chip.dataset.key) close(true); else open(chip.dataset.key);
+      if (openFor === chip.dataset.key) close(true); else open(chip.dataset.key, e.detail === 0);
     });
 
     strip.addEventListener('keydown', (e) => {
@@ -283,7 +315,8 @@ window.Tickets = (function () {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); return; }
       if (e.key !== 'Tab') return;
       const controls = [...popover.querySelectorAll(CONTROLS)];
-      const leaving = e.shiftKey ? document.activeElement === controls[0] : document.activeElement === controls[controls.length - 1];
+      const edges = e.shiftKey ? [popover, controls[0]] : [controls[controls.length - 1]];
+      const leaving = edges.includes(document.activeElement);
       if (leaving) close(false);
     });
 

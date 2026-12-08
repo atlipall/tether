@@ -25,11 +25,12 @@ window.Skills = (function () {
    * Wires [button] to open [popover]. `ui` gives the page's helpers: `h(tag, attrs, ...children)` makes a trusted
    * element, `send(msg)` posts to the IDE, `request(msg, onReply)` posts a request and calls back with its answer,
    * `use(name)` puts `/name ` in the message box and focuses it, `focusItem(el)` focuses an entry and scrolls it into
-   * view, and `mac` says which key opens a skill. Returns
+   * view, `placeAbove(popover, rect, maxWidth, margin)` puts a popover above a rect, and `mac` says which key opens a
+   * skill. Returns
    * `{ close, isOpen }`.
    */
   function install(button, popover, ui) {
-    const { h, send, request, use, focusItem, mac } = ui;
+    const { h, send, request, use, focusItem, mac, placeAbove } = ui;
     const filter = popover.querySelector('.skills-filter');
     const list = popover.querySelector('.skills-list');
     const newButton = popover.querySelector('.skills-new');
@@ -75,11 +76,8 @@ window.Skills = (function () {
     /** Above the button, as wide as the webview allows up to a comfortable reading width, never off its edges. */
     function place() {
       const anchor = button.getBoundingClientRect();
-      const width = Math.min(380, innerWidth - 16);
-      popover.style.width = width + 'px';
+      placeAbove(popover, anchor, 380, 8);
       popover.style.maxHeight = Math.max(160, Math.min(460, anchor.top - 12)) + 'px';
-      popover.style.left = Math.max(8, Math.min(anchor.left, innerWidth - width - 8)) + 'px';
-      popover.style.bottom = (innerHeight - anchor.top + 4) + 'px';
     }
 
     function matches(s, query) {

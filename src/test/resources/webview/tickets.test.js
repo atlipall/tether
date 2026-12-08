@@ -76,6 +76,32 @@ window.runTicketsTests = function () {
     select.dispatchEvent(new Event('change'));
     const sent = window.__sent.filter((m) => m.type === 'ticketStatus').pop();
     assert(sent && sent.key === 'clickup:CU-501' && sent.status === 'blocked', 'sent ' + JSON.stringify(sent));
+    assert(popover().querySelector('.select-box .tdot').classList.contains('ts-blocked'), 'the dot shows the picked status');
+    key(popover(), 'Escape');
+  });
+
+  test('a mouse click focuses the popover itself, not its first control', () => {
+    chips()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    assert(!popover().hidden, 'popover must open');
+    assert(document.activeElement === popover(), 'the popover takes focus, not ' + document.activeElement.tagName);
+    key(popover(), 'Escape');
+    assert(document.activeElement === chips()[0], 'focus back on the chip');
+  });
+
+  test('Shift-Tab from a popover opened by a click closes it', () => {
+    chips()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    popover().dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true }));
+    assert(popover().hidden, 'Shift-Tab out of the popover closes it');
+  });
+
+  test('the popover opens above its chip and inside the page', () => {
+    assert(!chips()[1].hidden, 'the chip must be showing for this test');
+    chips()[1].click();
+    const box = popover().getBoundingClientRect();
+    const chip = chips()[1].getBoundingClientRect();
+    assert(box.bottom <= chip.top, 'above the chip: ' + box.bottom + ' > ' + chip.top);
+    assert(box.left >= 0 && box.right <= window.innerWidth, 'inside the page: ' + box.left + '..' + box.right);
+    assert(box.left <= chip.left + 1 && box.right >= chip.right - 1, 'over its chip: ' + box.left + '..' + box.right);
     key(popover(), 'Escape');
   });
 
@@ -212,6 +238,18 @@ window.runTicketsTests = function () {
     key(popover(), 'Escape');
     receive({ type: 'tickets', tracked: [], seen: [] });
     assert(strip().hidden, 'with nothing left at all the strip hides');
+  });
+
+  test('All… opens scrolled to its top', () => {
+    receive({ type: 'tickets', tracked: Array.from({ length: 40 }, (_, i) => t('CU-T' + i)), seen: [t('CU-S1')] });
+    more().click();
+    assert(popover().scrollHeight > popover().clientHeight, 'the list must overflow for this test');
+    assert(popover().scrollTop === 0, 'scrolled to ' + popover().scrollTop);
+    popover().scrollTop = 50;
+    chips()[0].click();
+    more().click();
+    assert(popover().scrollTop === 0, 'reopened from another popover, scrolled to ' + popover().scrollTop);
+    key(popover(), 'Escape');
   });
 
   return results;

@@ -1,5 +1,6 @@
 package tether.ide.tools
 
+import tether.cli.optionalString
 import tether.cli.ToolOutput
 import tether.report.BugReport
 import tether.report.BugReports

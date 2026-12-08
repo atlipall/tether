@@ -65,9 +65,12 @@ class TicketStore : PersistentStateComponent<TicketStore.State> {
     }
 
     /** See [TicketBook.track]. */
-    fun track(session: String, refs: List<String>, status: TicketStatus, step: String?, pr: String?, current: Boolean?): TicketBook.Tracked {
+    fun track(
+        session: String, refs: List<String>, status: TicketStatus, step: String?, pr: String?, current: Boolean?,
+        titles: Map<String, String> = emptyMap(),
+    ): TicketBook.Tracked {
         var out: TicketBook.Tracked? = null
-        change(session) { b -> b.track(session, refs, status, step, pr, current, clock()).also { out = it }.tickets.mapTo(LinkedHashSet()) { it.key } }
+        change(session) { b -> b.track(session, refs, status, step, pr, current, clock(), titles).also { out = it }.tickets.mapTo(LinkedHashSet()) { it.key } }
         return out!!
     }
 

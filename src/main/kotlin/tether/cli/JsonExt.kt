@@ -12,6 +12,8 @@ fun parseJsonObject(line: String): JsonObject? =
     try { Json.parseToJsonElement(line) as? JsonObject } catch (e: Exception) { null }
 
 fun JsonObject.str(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+/** The trimmed text of string [key]; null when it is missing or blank. */
+fun JsonObject.optionalString(key: String): String? = str(key)?.trim()?.takeIf { it.isNotEmpty() }
 fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
 fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
 fun JsonObject.double(key: String): Double? = (this[key] as? JsonPrimitive)?.doubleOrNull

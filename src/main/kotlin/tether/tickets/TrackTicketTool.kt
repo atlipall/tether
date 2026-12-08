@@ -3,8 +3,10 @@ package tether.tickets
 import tether.cli.McpTool
 import tether.cli.ToolOutput
 import tether.cli.bool
+import tether.cli.optionalString
 import tether.cli.str
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -32,17 +34,22 @@ class TrackTicketTool(
         Call it when you start working on a ticket, open a PR for it, stop to ask the user something about it, get blocked, or finish it.
         When asked to work through a ticket's subtickets, track all the subtickets as Queued in one call (an array) and don't track the parent.
         It never changes the tracker; update the tracker's own status with its tools as usual.
+        Give a ticket's title ({"ticket": url, "title": ...}) when you read it without a tracker MCP tool, as with `gh issue view`, so its chip can show it.
     """.trimIndent()
 
-    /** The arguments: `ticket` (one ref or an array), `status`, and optional `step`, `pr` and `current`. */
+    /**
+     * The arguments: `ticket` (one ref or an array; each a string, or an object with `ticket` and `title`), `status`,
+     * and optional `step`, `pr` and `current`.
+     */
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {
             putJsonObject("ticket") {
-                put("description", "The ticket's url, or its id as the tracker shows it (CU-412, ENG-123, #88); or an array of them.")
+                put("description", "The ticket's url, or its id as the tracker shows it (CU-412, ENG-123, #88), or {\"ticket\": url or id, \"title\": its title}; or an array of them.")
                 putJsonArray("anyOf") {
-                    add(buildJsonObject { put("type", "string") })
-                    add(buildJsonObject { put("type", "array"); putJsonObject("items") { put("type", "string") } })
+                    add(REF_SCHEMA)
+                    add(TITLED_REF_SCHEMA)
+                    add(buildJsonObject { put("type", "array"); putJsonObject("items") { putJsonArray("anyOf") { add(REF_SCHEMA); add(TITLED_REF_SCHEMA) } } })
                 }
             }
             putJsonObject("status") {
@@ -59,10 +66,12 @@ class TrackTicketTool(
     /** Tracks the tickets [args] names in the calling chat and replies with [TicketEvents.reply]; an error when it tracked none. */
     override fun call(args: JsonObject): ToolOutput {
         val session = session() ?: return ToolOutput("This chat has no session yet.", isError = true)
-        val refs = refs(args).ifEmpty { return ToolOutput("Give ticket.", isError = true) }
+        val given = givenRefs(args).ifEmpty { return ToolOutput("Give ticket.", isError = true) }
+        val refs = given.map { it.ref }
+        val titles = given.mapNotNull { g -> g.title?.let { g.ref to it } }.toMap()
         val status = args.str("status")?.let(TicketStatus::parse)
             ?: return ToolOutput("Give status: one of ${TicketStatus.entries.joinToString { it.label }}.", isError = true)
-        val out = store.track(session, refs, status, args.str("step")?.trim()?.ifEmpty { null }, args.str("pr")?.trim()?.ifEmpty { null }, args.bool("current"))
+        val out = store.track(session, refs, status, args.optionalString("step"), args.optionalString("pr"), args.bool("current"), titles)
         val (parent, alsoIn) = store.read { book ->
             val parents = out.tickets.map { it.parent }.distinct()
             val parentDisplay = parents.singleOrNull()?.let { book.ticket(it)?.displayId ?: it.id }.takeIf { refs.size > 1 }
@@ -72,17 +81,37 @@ class TrackTicketTool(
         return ToolOutput(text, isError = out.tickets.isEmpty())
     }
 
-    /** The ticket refs in [args]' `ticket`, a string or an array of them, trimmed and without blanks. */
-    private fun refs(args: JsonObject): List<String> = when (val value = args["ticket"]) {
-        is JsonPrimitive -> listOfNotNull(value.content.trim().ifEmpty { null })
-        is JsonArray -> value.mapNotNull { (it as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } }
-        else -> emptyList()
+    /** The refs in [args]' `ticket` (one or an array), each with the title given for it; blank refs are dropped. */
+    private fun givenRefs(args: JsonObject): List<GivenRef> = when (val value = args["ticket"]) {
+        is JsonArray -> value.mapNotNull(::givenRef)
+        null -> emptyList()
+        else -> listOfNotNull(givenRef(value))
     }
+
+    /** One `ticket` entry, a string or `{"ticket", "title"}`, as its trimmed ref and title; null when it has no ref. */
+    private fun givenRef(entry: JsonElement): GivenRef? {
+        val obj = entry as? JsonObject
+        val ref = obj?.optionalString("ticket") ?: (entry as? JsonPrimitive)?.content?.trim()?.ifEmpty { null } ?: return null
+        return GivenRef(ref, obj?.optionalString("title"))
+    }
+
+    /** One ticket named in `ticket`: its [ref], and the [title] given with it. */
+    private data class GivenRef(val ref: String, val title: String?)
 
     companion object {
         /** The tool's name on Tether's MCP server. */
         const val NAME = "track_ticket"
         /** How the tool's calls appear in the CLI stream and transcripts. */
         const val FULL_NAME = "mcp__tether__$NAME"
+
+        private val REF_SCHEMA = buildJsonObject { put("type", "string") }
+        private val TITLED_REF_SCHEMA = buildJsonObject {
+            put("type", "object")
+            putJsonObject("properties") {
+                putJsonObject("ticket") { put("type", "string") }
+                putJsonObject("title") { put("type", "string") }
+            }
+            putJsonArray("required") { add(JsonPrimitive("ticket")) }
+        }
     }
 }

@@ -84,9 +84,14 @@ class TicketBook {
      * Sets [status] (and [step], [pr]) on each ticket [refs] names, tracking it in [session]'s chat. An unknown url
      * becomes a bare record; an unknown ref without one is listed in [Tracked.unknown]. A single ticket becomes the
      * chat's current one when [current] is true, or is null and the status is Working; `current = false` clears it.
-     * [current] is ignored for several tickets. Setting Done on the chat's current ticket clears current.
+     * [current] is ignored for several tickets. Setting Done on the chat's current ticket clears current. [titles] gives
+     * a ticket's title by its ref, for one no tool result has titled (a GitHub issue read with `gh`); a tracker's own
+     * title is kept.
      */
-    fun track(session: String, refs: List<String>, status: TicketStatus, step: String?, pr: String?, current: Boolean?, now: Long): Tracked {
+    fun track(
+        session: String, refs: List<String>, status: TicketStatus, step: String?, pr: String?, current: Boolean?, now: Long,
+        titles: Map<String, String> = emptyMap(),
+    ): Tracked {
         val holding = chats.getOrPut(session, ::Holding)
         val done = mutableListOf<Ticket>()
         val unknown = mutableListOf<String>()
@@ -96,7 +101,8 @@ class TicketBook {
                 unknown += ref
                 continue
             }
-            val updated = found.copy(status = status, step = step, pr = pr ?: found.pr, changedAt = now, changedBy = session)
+            val title = found.title ?: titles[ref]
+            val updated = found.copy(title = title, status = status, step = step, pr = pr ?: found.pr, changedAt = now, changedBy = session)
             tickets[found.key] = updated
             holding.seen.remove(found.key)
             if (found.key !in holding.tracked) holding.tracked += found.key
@@ -181,7 +187,13 @@ class TicketBook {
     private fun existingFor(s: Spotted): Ticket? =
         tickets[s.key]
             ?: s.url?.let { url -> tickets.values.firstOrNull { it.url == url } }
-            ?: tickets.values.firstOrNull { it.title == null && sameDisplayId(it, s.key.tracker, s.displayId, s.url) }
+            ?: tickets.values.firstOrNull { sameDisplayId(it, s.key.tracker, s.displayId, s.url) && isBare(it) }
+
+    /**
+     * Whether [t] may be a bare record `track_ticket` made from its url: its key is the one its url gives. A tool
+     * result's record keyed the same way also passes, which is harmless: a ticket with the same tracker and display id.
+     */
+    private fun isBare(t: Ticket): Boolean = t.url?.let(TicketUrls::bare)?.key == t.key
 
     /**
      * Whether [t] is the ticket of [tracker] shown as [displayId] at [url]. A display id like `#88` (a GitHub issue

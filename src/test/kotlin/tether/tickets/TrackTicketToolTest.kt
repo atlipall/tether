@@ -33,6 +33,14 @@ class TrackTicketToolTest : BasePlatformTestCase() {
         assertEquals("[Tether] Tracked CU-51, CU-52, CU-53 as Queued (subtickets of CU-400).", out.text)
     }
 
+    fun testATicketCanBeGivenWithItsTitle() {
+        val issue = { n: Int -> buildJsonObject { put("ticket", JsonPrimitive("https://github.com/a/b/issues/$n")); put("title", JsonPrimitive("Issue $n")) } }
+        val out = tool("a").call(buildJsonObject { put("ticket", JsonArray(listOf(issue(5), JsonPrimitive("https://github.com/a/b/issues/6")))); put("status", JsonPrimitive("Queued")) })
+        assertFalse(out.isError)
+        val titles = store.read { book -> book.view("a").tracked.map { it.displayId to it.title } }
+        assertEquals(listOf("#5" to "Issue 5", "#6" to null), titles)
+    }
+
     fun testUnknownWithoutAUrlIsAnError() {
         val out = tool("a").call(buildJsonObject { put("ticket", JsonPrimitive("CU-999")); put("status", JsonPrimitive("Working")) })
         assertTrue(out.isError)

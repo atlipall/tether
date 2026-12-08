@@ -184,6 +184,21 @@ class TicketBookTest {
         assertEquals("Issue in c/d", book.ticket(TicketKey("github", "900"))!!.title)
     }
 
+    @Test fun aTitleGivenWithAUrlNamesTheBareRecordAndAToolResultStillFillsIt() {
+        val url = "https://github.com/a/b/issues/88"
+        val out = book.track("a", listOf(url), TicketStatus.QUEUED, null, null, null, 1, titles = mapOf(url to "Fix the build"))
+        assertEquals("Fix the build", out.tickets.single().title)
+        book.spotted("a", result(issue("a/b", "800")))
+        assertEquals(listOf(TicketKey("github", "800")), book.view("a").tracked.map { it.key })
+        assertEquals("Issue in a/b", book.view("a").tracked.single().title)
+    }
+
+    @Test fun aGivenTitleLeavesATrackersTitleAlone() {
+        book.spotted("a", result(spotted("t1")))
+        book.track("a", listOf("T1"), TicketStatus.WORKING, null, null, null, 1, titles = mapOf("T1" to "Other"))
+        assertEquals("Title t1", book.ticket(key("t1"))!!.title)
+    }
+
     @Test fun theSameReposIssueStillFillsABareIssue() {
         book.track("a", listOf("https://github.com/a/b/issues/88"), TicketStatus.WORKING, null, null, null, 1)
         book.spotted("a", result(issue("a/b", "800")))

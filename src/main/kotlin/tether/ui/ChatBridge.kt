@@ -262,7 +262,7 @@ class ChatBridge(
             "copy" -> post(copiedMessage(msg.long("reqId") ?: 0, copy(msg)))
             "ticketAdd", "ticketRemove", "ticketStatus" -> ticketRequest(msg)
             "ticketView" -> showTicketCards(msg.bool("cards") == true)
-            "ticketClaim" -> claimTicket(msg)
+            "ticketAddShown" -> addShownTicket(msg)
             "switchChat" -> msg.str("name")?.let { name -> chats().firstOrNull { it.title == name } }?.let { ChatTabs.find(project)?.select(it) }
             "openUrl" -> msg.str("url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") }?.let(BrowserUtil::browse)
             "findFiles" -> findFiles(msg.long("reqId") ?: 0, msg.str("query").orEmpty().take(MAX_FILE_QUERY))
@@ -558,16 +558,16 @@ class ChatBridge(
     }
 
     /**
-     * The user pressed Claim on a card `show_tickets` drew: tracks the ticket as Queued in this chat and asks Claude to
+     * The user pressed Add to list on a card `show_tickets` drew: tracks the ticket as Queued in this chat and asks Claude to
      * assign it to the user, queued behind any turn in progress. Ignored while tickets are off or before the chat has a
      * session.
      */
-    private fun claimTicket(msg: JsonObject) {
+    private fun addShownTicket(msg: JsonObject) {
         if (!TicketHub.enabled()) return
         val session = chat.session.sessionId ?: return
         val tracker = msg.optionalString("tracker") ?: return
         val ticket = msg.obj("ticket")?.let { ShownTicket.from(it, tracker) } ?: return
-        if (TicketStore.getInstance(project).claim(session, ticket)) chat.send(ShowTicketsTool.claimRequest(ticket))
+        if (TicketStore.getInstance(project).addShown(session, ticket)) chat.send(ShowTicketsTool.assignRequest(ticket))
     }
 
     /** Remembers whether ticket strips show cards and, when that changed, redraws every open project's chats to match. */

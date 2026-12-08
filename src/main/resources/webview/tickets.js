@@ -497,14 +497,14 @@ window.Tickets = (function () {
      * Whether the IDE can store [s]: a `#88` id names a ticket only within its repo, so it needs a url. Mirrors
      * `ShownTicket.spotted` in Kotlin.
      */
-    const claimable = (s) => !!httpUrl(s.url) || !s.id.startsWith('#');
+    const addable = (s) => !!httpUrl(s.url) || !s.id.startsWith('#');
 
-    /** One inline card: dot, id and title, the tracker's status and assignee, and Claim or the Tether status once tracked. */
+    /** One inline card: dot, id and title, the tracker's status and assignee, and Add to list or the Tether status once tracked. */
     function shownCard(tracker, s, index) {
       const url = httpUrl(s.url);
       const t = trackedFor(tracker, s);
       const meta = metaLine([t ? statusSpan(t) : null, s.status ? tracker + ': ' + s.status : null, s.assignee || null]);
-      const action = t || !claimable(s) ? null : h('button', { class: 'act', 'data-claim': '' }, 'Claim');
+      const action = t || !addable(s) ? null : h('button', { class: 'act', 'data-add-shown': '', 'aria-label': 'Add ' + s.id + ' to list' }, 'Add to list');
       return h('div', { class: 'icard' + (t ? ' tracked' : ''), 'data-index': index, title: s.id + ' ' + s.title + (url ? '\n' + url : '') },
         dot(t ? t.status : null), cardHead({ displayId: s.id, title: s.title }, url), meta, action);
     }
@@ -553,7 +553,7 @@ window.Tickets = (function () {
       const card = el.closest('.icard');
       if (!card) return null;
       const at = '.icard[data-index="' + card.dataset.index + '"]';
-      return { card: at, control: at + ' ' + (el.matches('[data-claim]') ? '[data-claim]' : '.title') };
+      return { card: at, control: at + ' ' + (el.matches('[data-add-shown]') ? '[data-add-shown]' : '.title') };
     }
 
     /** Redraws the `show_tickets` rows still on the page when the chat's tracked tickets changed since they were drawn. */
@@ -571,11 +571,11 @@ window.Tickets = (function () {
       const row = card && shownRows.get(card.closest('.shown-tickets'));
       const s = row && row.tickets[Number(card.dataset.index)];
       if (!s) return;
-      const claim = e.target.closest('[data-claim]');
-      if (claim) {
-        claim.disabled = true;
-        claim.textContent = 'Claimed';
-        send({ type: 'ticketClaim', tracker: row.tracker, ticket: { id: s.id, title: s.title, url: s.url, status: s.status, assignee: s.assignee } });
+      const button = e.target.closest('[data-add-shown]');
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Added';
+        send({ type: 'ticketAddShown', tracker: row.tracker, ticket: { id: s.id, title: s.title, url: s.url, status: s.status, assignee: s.assignee } });
         return;
       }
       const url = httpUrl(s.url);

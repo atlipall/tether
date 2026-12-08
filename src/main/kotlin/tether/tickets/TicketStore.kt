@@ -68,12 +68,12 @@ class TicketStore : PersistentStateComponent<TicketStore.State> {
     fun show(session: String, shown: List<ShownTicket>) = changeAny { it.show(session, shown.mapNotNull(ShownTicket::spotted)) }
 
     /**
-     * The user claimed [shown] in [session]'s chat; see [TicketBook.claim]. False, changing nothing, for a ticket Tether
-     * can't store (see [ShownTicket.spotted]).
+     * The user added [shown] from a `show_tickets` card in [session]'s chat; see [TicketBook.addShown]. False, changing
+     * nothing, for a ticket Tether can't store (see [ShownTicket.spotted]).
      */
-    fun claim(session: String, shown: ShownTicket): Boolean {
+    fun addShown(session: String, shown: ShownTicket): Boolean {
         val spotted = shown.spotted() ?: return false
-        change(Ticket.USER) { setOf(it.claim(session, spotted, clock()).key) }
+        change(Ticket.USER) { setOf(it.addShown(session, spotted, clock()).key) }
         return true
     }
 

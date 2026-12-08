@@ -13,9 +13,9 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /**
- * `show_tickets`: Claude shows a list of tracker tickets as cards in its reply, each with a Claim button. The page draws
- * the cards from the call's input; the call itself adds the tickets to the chat's All… as seen tickets. Changes only
- * Tether's own state, so it is allowed without asking. [session] gives the calling chat's Claude session id, null
+ * `show_tickets`: Claude shows a list of tracker tickets as cards in its reply, each with an Add to list button. The
+ * page draws the cards from the call's input; the call itself adds the tickets to the chat's All… as seen tickets.
+ * Changes only Tether's own state, so it is allowed without asking. [session] gives the calling chat's Claude session id, null
  * before it has one.
  */
 class ShowTicketsTool(
@@ -28,10 +28,10 @@ class ShowTicketsTool(
     override val readOnly = true
     /** What Claude is told the tool does and when to call it. */
     override val description = """
-        Shows tracker tickets (ClickUp, Linear, Jira, GitHub Issues…) to the user as cards in this chat, each with a Claim button.
+        Shows tracker tickets (ClickUp, Linear, Jira, GitHub Issues…) to the user as cards in this chat, each with an Add to list button.
         Use it instead of a markdown list or table whenever you list tickets for the user, such as search results, a backlog or a sprint, and don't repeat the list in text.
         Split them into groups with headings when the user asked for them grouped (by status, by assignee…).
-        When the user presses Claim, the ticket is tracked as Queued in this chat and you are asked to assign it to them in the tracker.
+        When the user presses Add to list, the ticket is tracked as Queued in this chat and you are asked to assign it to them in the tracker.
         It never changes the tracker.
     """.trimIndent()
 
@@ -64,7 +64,7 @@ class ShowTicketsTool(
         val shown = shownIn(args, tracker).ifEmpty { return ToolOutput("Give tickets, each with an id and a title.", isError = true) }
         store.show(session, shown)
         val count = if (shown.size == 1) "1 ticket" else "${shown.size} tickets"
-        return ToolOutput("Showed the user $count as cards; don't list them again in text. If the user claims one, you'll be asked to assign it to them.")
+        return ToolOutput("Showed the user $count as cards; don't list them again in text. If the user adds one to this chat's tickets, you'll be asked to assign it to them.")
     }
 
     companion object {
@@ -93,9 +93,10 @@ class ShowTicketsTool(
             }
         }
 
-        /** What Claude is sent when the user claims [ticket]: a request to assign it to them in its tracker. */
-        fun claimRequest(ticket: ShownTicket): String =
-            "I claimed ${ticket.id} (${ticket.title}). Assign it to me in ${ticket.tracker}, and don't start on it until I ask."
+        /** What Claude is sent when the user adds [ticket] to the chat's tickets: a request to assign it to them in its tracker. */
+        fun assignRequest(ticket: ShownTicket): String =
+            "I added ${ticket.id} (${ticket.title}) to this chat's tickets. Assign it to me in ${ticket.tracker}, " +
+                "and don't start on it until I ask."
     }
 }
 

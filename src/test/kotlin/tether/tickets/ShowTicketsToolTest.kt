@@ -47,30 +47,30 @@ class ShowTicketsToolTest : BasePlatformTestCase() {
         assertEquals(TicketStatus.WORKING, view.tracked.single().status)
     }
 
-    fun testClaimTracksTheTicketAsQueuedByTheUser() {
+    fun testAddToListTracksTheTicketAsQueuedByTheUser() {
         val ticket = ShownTicket("Linear", "ENG-7", "Seven", "https://linear.app/team/issue/ENG-7/slug", "Todo")
         val changes = mutableListOf<TicketStore.Change>()
         store.subscribe { changes += it }
-        store.claim("a", ticket)
-        val claimed = store.read { it.view("a").tracked.single() }
-        assertEquals(TicketStatus.QUEUED, claimed.status)
-        assertEquals(Ticket.USER, claimed.changedBy)
-        assertEquals("Seven", claimed.title)
+        store.addShown("a", ticket)
+        val added = store.read { it.view("a").tracked.single() }
+        assertEquals(TicketStatus.QUEUED, added.status)
+        assertEquals(Ticket.USER, added.changedBy)
+        assertEquals("Seven", added.title)
         assertEquals(Ticket.USER, changes.last().by)
-        assertEquals("I claimed ENG-7 (Seven). Assign it to me in Linear, and don't start on it until I ask.", ShowTicketsTool.claimRequest(ticket))
+        assertEquals("I added ENG-7 (Seven) to this chat's tickets. Assign it to me in Linear, and don't start on it until I ask.", ShowTicketsTool.assignRequest(ticket))
     }
 
-    fun testClaimKeepsAStatusTheTicketAlreadyHas() {
+    fun testAddToListKeepsAStatusTheTicketAlreadyHas() {
         tool("a").call(args(listOf(shown("ENG-1"))))
         store.track("b", listOf("https://linear.app/team/issue/ENG-1/slug"), TicketStatus.WORKING, null, null, null)
-        store.claim("a", ShownTicket("Linear", "ENG-1", "Title ENG-1"))
+        store.addShown("a", ShownTicket("Linear", "ENG-1", "Title ENG-1"))
         assertEquals(TicketStatus.WORKING, store.read { it.view("a").tracked.single().status })
     }
 
-    fun testARepoNumberWithoutAUrlIsShownButNotStoredOrClaimed() {
+    fun testARepoNumberWithoutAUrlIsShownButNotStoredOrAdded() {
         val issue = ShownTicket("GitHub", "#4", "Four")
         assertNull(issue.spotted())
-        assertFalse(store.claim("a", issue))
+        assertFalse(store.addShown("a", issue))
         tool("a").call(buildJsonObject { put("tracker", JsonPrimitive("GitHub")); put("tickets", JsonArray(listOf(shown("#4", url = false)))) })
         assertEquals(emptyList<Ticket>(), store.read { it.view("a").seen })
     }

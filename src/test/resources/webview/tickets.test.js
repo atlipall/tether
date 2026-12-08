@@ -310,7 +310,7 @@ window.runTicketsTests = function () {
     receive({ type: 'tickets', tracked: [], seen: [] });
   });
 
-  test('show_tickets draws cards in groups; Claim asks the IDE and the card follows the snapshot', () => {
+  test('show_tickets draws cards in groups; Add to list asks the IDE and the card follows the snapshot', () => {
     const shown = (id, extra) => Object.assign({ id, title: 'Shown ' + id, url: 'https://linear.app/t/issue/' + id + '/x', status: 'Todo' }, extra || {});
     const input = { tracker: 'Linear', groups: [{ heading: 'Next up', tickets: [shown('ENG-1'), shown('ENG-2', { assignee: 'Ann' })] }, { heading: 'Done', tickets: [shown('ENG-3')] }] };
     receive({ type: 'tickets', enabled: false });
@@ -333,29 +333,29 @@ window.runTicketsTests = function () {
     cards()[0].querySelector('.meta').click();
     assert(window.__sent.filter((m) => m.type === 'openUrl' && m.url === input.groups[0].tickets[0].url).length === 2, 'the title and the card open the ticket: ' + JSON.stringify(window.__sent));
     window.__sent.length = 0;
-    cards()[0].querySelector('[data-claim]').focus();
-    cards()[0].querySelector('[data-claim]').click();
-    const claim = window.__sent.find((m) => m.type === 'ticketClaim');
-    assert(claim && claim.tracker === 'Linear' && claim.ticket.id === 'ENG-1' && claim.ticket.title === 'Shown ENG-1', 'Claim sends the ticket: ' + JSON.stringify(window.__sent));
-    assert(!window.__sent.some((m) => m.type === 'openUrl'), 'Claim does not open the ticket');
-    const pressed = cards()[0].querySelector('[data-claim]');
-    assert(pressed.disabled && pressed.textContent === 'Claimed', 'Claim stays pressed until the snapshot comes');
+    cards()[0].querySelector('[data-add-shown]').focus();
+    cards()[0].querySelector('[data-add-shown]').click();
+    const added = window.__sent.find((m) => m.type === 'ticketAddShown');
+    assert(added && added.tracker === 'Linear' && added.ticket.id === 'ENG-1' && added.ticket.title === 'Shown ENG-1', 'Add to list sends the ticket: ' + JSON.stringify(window.__sent));
+    assert(!window.__sent.some((m) => m.type === 'openUrl'), 'Add to list does not open the ticket');
+    const pressed = cards()[0].querySelector('[data-add-shown]');
+    assert(pressed.disabled && pressed.textContent === 'Added', 'Add to list stays pressed until the snapshot comes');
     receive({ type: 'tickets', tracked: [t('ENG-1', { key: 'linear:ENG-1', tracker: 'linear', url: input.groups[0].tickets[0].url })], seen: [] });
-    assert(!cards()[0].querySelector('[data-claim]'), 'a tracked ticket has no Claim');
+    assert(!cards()[0].querySelector('[data-add-shown]'), 'a tracked ticket has no Add to list');
     assert(cards()[0].classList.contains('tracked') && cards()[0].querySelector('.meta .st').textContent === 'Queued', 'it shows its Tether status');
-    assert(document.activeElement === cards()[0].querySelector('a.title'), 'focus moves from the gone Claim to the same card\'s title');
+    assert(document.activeElement === cards()[0].querySelector('a.title'), 'focus moves from the gone Add to list to the same card\'s title');
     receive({ type: 'tickets', enabled: false });
-    assert(getComputedStyle(cards()[1].querySelector('[data-claim]')).display === 'none', 'Claim hides while tickets are off');
+    assert(getComputedStyle(cards()[1].querySelector('[data-add-shown]')).display === 'none', 'Add to list hides while tickets are off');
     receive({ type: 'tickets', tracked: [], seen: [] });
   });
 
-  test('a shown #N matches a tracked issue by url only, and without a url has no Claim', () => {
+  test('a shown #N matches a tracked issue by url only, and without a url has no Add to list', () => {
     receive({ type: 'tickets', tracked: [t('#4', { key: 'github:a/b#4', tracker: 'github', url: 'https://github.com/a/b/issues/4' })], seen: [] });
     const input = { tracker: 'GitHub', tickets: [{ id: '#4', title: 'Other repo', url: 'https://github.com/c/d/issues/4' }, { id: '#4', title: 'Same repo', url: 'https://github.com/a/b/issues/4' }, { id: '#5', title: 'No url' }] };
     receive({ type: 'item', item: { id: 'st-gh', kind: 'tool', name: 'mcp__tether__show_tickets', input, status: 'done' } });
     const cards = [...document.querySelectorAll('#log-content > *')].pop().querySelectorAll('.icard');
     assert(!cards[0].classList.contains('tracked') && cards[1].classList.contains('tracked'), 'only the same repo\'s issue is tracked');
-    assert(!cards[2].querySelector('[data-claim]'), 'an issue number without a url can\'t be claimed');
+    assert(!cards[2].querySelector('[data-add-shown]'), 'an issue number without a url can\'t be added');
     receive({ type: 'tickets', tracked: [], seen: [] });
   });
 

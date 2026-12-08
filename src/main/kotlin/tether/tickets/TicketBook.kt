@@ -81,10 +81,10 @@ class TicketBook {
     fun show(session: String, shown: List<Spotted>): Set<TicketKey> = showResolved(session, shown.map(::resolve))
 
     /**
-     * The user pressed Claim on [shown] in [session]'s chat: it is shown as by [show], then tracked there, Queued unless
-     * it already has a status. Returns the claimed ticket.
+     * The user pressed Add to list on [shown] in [session]'s chat: it is shown as by [show], then tracked there, Queued
+     * unless it already has a status. Returns the added ticket.
      */
-    fun claim(session: String, shown: Spotted, now: Long): Ticket {
+    fun addShown(session: String, shown: Spotted, now: Long): Ticket {
         val spotted = resolve(shown)
         showResolved(session, listOf(spotted))
         hold(chats.getOrPut(session, ::Holding), spotted.key)

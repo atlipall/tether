@@ -328,23 +328,37 @@ window.Tickets = (function () {
         h('span', { class: 'glyph glyph-close', 'aria-hidden': 'true' }));
     }
 
-    /** Fills the popover with ticket [t]'s details and actions. */
+    /** The ticket popover's heading: the parent it belongs to, if any, then the ticket's ID over its title. */
+    function ticketHead(t) {
+      const parent = t.parentDisplayId ? h('div', { class: 'parent' }, 'Part of ' + t.parentDisplayId + (t.parentTitle ? ' ' + t.parentTitle : '')) : null;
+      const title = t.title ? h('strong', {}, t.title) : null;
+      return h('div', { class: 'head' + (title ? '' : ' untitled') }, parent, h('code', {}, t.displayId), title);
+    }
+
+    /** Tether's status menu for ticket [t], with the tracker's own status beside it as plain text when known. */
+    function statusLine(t) {
+      const tracker = t.trackerStatus ? h('span', { class: 'tracker-status' }, 'Tracker: ' + t.trackerStatus) : null;
+      return h('div', { class: 'status' }, statusMenu(t), tracker);
+    }
+
+    /**
+     * Fills the popover with ticket [t]'s details and actions. Values that explain themselves go unlabelled so the
+     * popover reads as content rather than a form; only the pull request, agents and other chats keep labels.
+     */
     function renderTicket(t) {
       popover.setAttribute('aria-label', 'Ticket ' + t.displayId);
       popover.classList.remove('detailed');
+      const step = t.step ? h('p', { class: 'step' }, t.step) : null;
       const rows = [];
-      if (t.parentDisplayId) rows.push(h('dt', {}, 'Part of'), h('dd', {}, t.parentDisplayId + (t.parentTitle ? ' ' + t.parentTitle : '')));
-      rows.push(h('dt', {}, 'Status'), h('dd', { class: 'status' }, statusMenu(t), t.trackerStatus ? h('span', { class: 'tracker-tag', title: 'Status in the tracker' }, t.trackerStatus) : null));
-      if (t.step) rows.push(h('dt', {}, 'Step'), h('dd', {}, t.step));
       if (t.pr) rows.push(h('dt', {}, 'Pull request'), h('dd', {}, pullRequest(t.pr)));
       if (t.agents && t.agents.length) rows.push(h('dt', { class: 'top' }, 'Agents'), h('dd', { class: 'workers' }, ...t.agents.map(agentRow)));
       if (t.alsoIn && t.alsoIn.length) rows.push(h('dt', { class: 'top' }, 'Also in'), h('dd', { class: 'workers' }, ...t.alsoIn.map(chatRow)));
-      if (t.lastChange) rows.push(h('dt', {}, 'Last change'), h('dd', {}, t.lastChange.by + ' · ' + ago(t.lastChange.at)));
+      const details = rows.length ? h('dl', {}, ...rows) : null;
+      const updated = t.lastChange ? h('p', { class: 'updated' }, 'Updated by ' + t.lastChange.by + ' · ' + ago(t.lastChange.at)) : null;
       const actions = h('div', { class: 'actions' });
-      if (t.url) actions.append(h('button', { 'data-act': 'open' }, 'Open in Tracker'));
-      actions.append(h('button', { 'data-act': 'mention' }, 'Show Last Mention'), h('button', { class: 'remove', 'data-act': 'remove' }, 'Remove from Chat'));
-      const head = h('div', { class: 'head' + (t.title ? '' : ' untitled') }, h('code', {}, t.displayId), t.title ? h('strong', {}, t.title) : null);
-      popover.replaceChildren(head, h('dl', {}, ...rows), actions, closeButton());
+      if (t.url) actions.append(h('button', { class: 'primary', 'data-act': 'open' }, 'Open in Tracker'));
+      actions.append(h('button', { class: 'link remove', 'data-act': 'remove' }, 'Remove from Chat'));
+      popover.replaceChildren(...[ticketHead(t), step, statusLine(t), details, updated, actions, closeButton()].filter(Boolean));
       popover.dataset.key = t.key;
     }
 
@@ -449,13 +463,6 @@ window.Tickets = (function () {
       return Math.round(s / 86400) + ' d ago';
     }
 
-    /** Scrolls the log to the last row that mentions [displayId]. */
-    function showLastMention(displayId) {
-      const rows = [...document.querySelectorAll('#log-content .msg')].filter((el) => !el.hidden && el.textContent.includes(displayId));
-      const last = rows[rows.length - 1];
-      if (last) last.scrollIntoView({ block: 'center' });
-    }
-
     strip.addEventListener('click', (e) => {
       if (e.target.closest('.tview')) { toggleCards(); return; }
       const chip = e.target.closest('.tchip');
@@ -483,7 +490,6 @@ window.Tickets = (function () {
       else if (target.dataset.add) send({ type: 'ticketAdd', key: target.dataset.add });
       else if (target.dataset.chat) send({ type: 'switchChat', name: target.dataset.chat });
       else if (t && target.dataset.act === 'open') send({ type: 'openUrl', url: t.url });
-      else if (t && target.dataset.act === 'mention') { close(false); showLastMention(t.displayId); }
       else if (t && target.dataset.act === 'remove') { send({ type: 'ticketRemove', key: t.key }); close(true); }
     });
 

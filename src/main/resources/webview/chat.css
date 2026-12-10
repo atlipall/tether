@@ -358,19 +358,22 @@ img.md-img { display: block; max-width: 100%; max-height: 400px; margin: 4px 0; 
 .ts-done { color: var(--ok); }
 .ts-queued, .ts-none { color: var(--muted); }
 .ts-queued.tdot, .ts-none.tdot { background: transparent; border: 1.5px solid currentColor; }
-.ticket-popover { position: absolute; z-index: 5; box-sizing: border-box; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.35); padding: 10px 12px 12px; display: grid; gap: 10px; max-height: 60vh; overflow: auto; overscroll-behavior: contain; }
+.ticket-popover { position: absolute; z-index: 5; box-sizing: border-box; background: var(--bg); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.28); padding: 14px 16px 12px; display: grid; gap: 12px; max-height: 60vh; overflow: auto; overscroll-behavior: contain; }
 .ticket-popover:focus { outline: none; }
-.ticket-popover .head { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding-right: 24px; }
-.ticket-popover .head strong { min-width: 0; overflow-wrap: anywhere; }
-.ticket-popover .head code { color: var(--muted); flex: none; }
-.ticket-popover .head.untitled code { color: var(--fg); font-weight: 600; }
+.ticket-popover .head { display: grid; gap: 2px; min-width: 0; padding-right: 24px; }
+.ticket-popover .head strong { min-width: 0; overflow-wrap: anywhere; font-size: 1.15em; font-weight: 600; line-height: 1.3; }
+.ticket-popover .head code { color: var(--muted); font-size: .85em; }
+.ticket-popover .head .parent { color: var(--muted); font-size: .85em; margin-bottom: 4px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ticket-popover > .step { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.ticket-popover > .updated { margin: 0; color: var(--muted); font-size: .85em; }
+.ticket-popover .head.untitled code { color: var(--fg); font-weight: 600; font-size: 1.15em; }
 .ticket-popover .popover-close { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 4px; color: var(--muted); }
 .ticket-popover .popover-close:hover { background: var(--code-bg); color: var(--fg); }
 .ticket-popover .popover-close .glyph { width: 14px; height: 14px; }
 .ticket-popover dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; align-items: center; }
 .ticket-popover dt { color: var(--muted); }
 .ticket-popover dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.ticket-popover dd.status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ticket-popover > .status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ticket-popover .select-box { position: relative; display: inline-flex; }
 .ticket-popover .select-box::after { content: ""; position: absolute; right: 7px; top: 50%; width: 10px; height: 10px; margin-top: -5px; pointer-events: none; color: var(--muted); --glyph: var(--glyph-chevron); }
 .ticket-popover .select-box .tdot { position: absolute; left: 9px; top: 50%; margin-top: -4px; pointer-events: none; }
@@ -378,10 +381,12 @@ img.md-img { display: block; max-width: 100%; max-height: 400px; margin: 4px 0; 
 .ticket-popover select { appearance: none; height: 24px; padding: 0 24px 0 24px; border: 1px solid var(--border); border-radius: 4px; background: var(--code-bg); color: var(--fg); font: inherit; cursor: pointer; }
 .ticket-popover select:hover { border-color: color-mix(in srgb, var(--fg) 25%, var(--border)); }
 .ticket-popover select:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
-.ticket-popover .tracker-tag { border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; color: var(--muted); font-size: .9em; }
-.ticket-popover .actions { display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--border); padding-top: 10px; }
-.ticket-popover .actions button { height: 24px; padding: 0 10px; flex: none; white-space: nowrap; }
+.ticket-popover .tracker-status { color: var(--muted); font-size: .9em; }
+.ticket-popover .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+.ticket-popover .actions button { height: 26px; padding: 0 12px; flex: none; white-space: nowrap; border-radius: 6px; }
+.ticket-popover .actions button.link { padding: 0 6px; }
 .ticket-popover .actions .remove { margin-left: auto; color: var(--danger); }
+.ticket-popover .actions .remove:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .ticket-popover .list { display: grid; gap: 1px; margin: 0 -6px; }
 .ticket-popover .group { font-weight: 600; color: var(--muted); font-size: .85em; padding: 0 6px; }
 .ticket-popover .group:not(:first-child) { margin-top: 8px; }

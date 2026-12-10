@@ -95,7 +95,8 @@ Modelled on the skills popover: a non-modal `role="dialog"` anchored to its chip
 
 - Content: title, status and tracker status, step, PR link, "Part of CU-400" for a subticket, "Also in: <chat> · <worktree>", plus "current ticket" when it is that chat's current one (status is shared, so it isn't repeated; each chat name is a link that switches to its tab), last change (when, which chat or "you").
 - A status menu to set the status, for Claude and ACP chats alike.
-- Actions: **Open in Tracker**, **Show Last Mention**, **Remove from Chat**. Remove has no confirmation: it only drops the ticket from this chat, and All… can add it back.
+- Layout: the parent line and the ID sit muted above the title; the step is plain text under it; the status menu has the tracker status beside it as muted text; only the PR, Agents and Also in keep labels; the last change is a muted footnote.
+- Actions: **Open in Tracker** as the primary button and **Remove from Chat** as red link-style text at the far end. Remove has no confirmation: it only drops the ticket from this chat, and All… can add it back.
 - **All…** opens the same popover with the chat's tickets in two groups, Tracked and Seen; subtickets are grouped under their parent. Each seen row has an **Add** button.
 
 ### Untitled GitHub issues
@@ -119,7 +120,6 @@ Status colours come from the IDE theme the page already receives (`theme` messag
 
 - Kotlin → page: `tickets {tracked: [...], seen: [...]}`, a full snapshot of the chat's tickets on every change. Each entry includes `parent`, `alsoIn` and `lastChange`, so the page never asks for more.
 - Page → Kotlin: `ticketOpen {key}` (opens the url with `BrowserUtil`), `ticketAdd {key}`, `ticketRemove {key}`, `ticketStatus {key, status}`, `ticketAddShown {tracker, ticket}`, `switchChat {chatId}`.
-- Show Last Mention is page-only: it scrolls to the last log row that mentions the display id.
 
 ### Tab titles (`ui/ChatTabs.kt`)
 

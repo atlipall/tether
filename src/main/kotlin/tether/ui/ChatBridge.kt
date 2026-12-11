@@ -100,6 +100,9 @@ class ChatBridge(
     private val linker get() = FileLinker.getInstance(project)
     private val session get() = chat.session
     private val branches get() = BranchGuard.getInstance(project)
+
+    /** Spell checking and word hints for the message being typed. */
+    private val composerAssist = ComposerAssist(project, post)
     @Volatile private var unsubscribe: (() -> Unit)? = null
 
     /** Stops the ticket-store subscription that keeps the page's ticket strip current. */
@@ -166,6 +169,7 @@ class ChatBridge(
     /** EDT only. */
     fun handle(json: String) {
         val msg = parseJsonObject(json) ?: return
+        if (composerAssist.handle(msg)) return
         when (msg.str("type")) {
             "ready" -> {
                 post(Theme.message())

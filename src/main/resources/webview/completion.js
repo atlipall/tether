@@ -13,7 +13,8 @@
  * - `items` calls `show(list)` with the matches, now or later; a late answer to an older query is ignored;
  * - `row` gives `{ label, detail }` for an item, and `text` what accepting it inserts;
  * - `empty` is the line shown when nothing matches, and `label` names the list for assistive technology;
- * - `cancel`, if given, drops an answer the source is still preparing, for when the list closes.
+ * - `cancel`, if given, drops an answer the source is still preparing, for when the list closes;
+ * - `manual`, if true, keeps the source quiet until the list is asked for with `open`.
  */
 window.Completion = (function () {
   'use strict';
@@ -24,7 +25,8 @@ window.Completion = (function () {
   /**
    * Gives [box] a completion list drawn from [sources], the first that matches winning. [list] is the empty element
    * the rows go in, and [status] a polite live region that announces how many there are; both are shown, hidden and
-   * filled here. Returns `{ close, isOpen }`.
+   * filled here. Returns `{ open, close, isOpen }`: `open` shows the list for the text before the caret, manual sources
+   * included, as Control+Space does in the editor.
    */
   function install(box, list, status, sources) {
     let source = null;
@@ -34,6 +36,8 @@ window.Completion = (function () {
     let request = 0;
     /** The source and start of a word the user dismissed with Escape; it stays closed until either changes. */
     let dismissed = null;
+    /** Whether the list was asked for with [open], so manual sources take part until it closes. */
+    let requested = false;
 
     list.setAttribute('role', 'listbox');
     box.setAttribute('aria-autocomplete', 'list');
@@ -45,6 +49,7 @@ window.Completion = (function () {
 
     function close() {
       request++;
+      requested = false;
       if (source && source.cancel) source.cancel();
       source = null;
       match = null;
@@ -115,6 +120,7 @@ window.Completion = (function () {
       if (box.selectionStart !== box.selectionEnd) return null;
       const before = box.value.slice(0, box.selectionStart);
       for (const candidate of sources) {
+        if (candidate.manual && !requested) continue;
         const found = candidate.match(before);
         if (found) return { source: candidate, match: found };
       }
@@ -163,6 +169,12 @@ window.Completion = (function () {
       document.execCommand('insertText', false, text);
     }
 
+    function open() {
+      dismissed = null;
+      requested = true;
+      refresh();
+    }
+
     function dismiss() {
       if (source && match) dismissed = { source, start: match.start };
       close();
@@ -197,7 +209,7 @@ window.Completion = (function () {
     });
     box.addEventListener('blur', close);
     close();
-    return { close, isOpen };
+    return { open, close, isOpen };
   }
 
   /**

@@ -227,6 +227,9 @@
         case 'copied': answer(msg.reqId, msg.ok); break;
         case 'images': answer(msg.reqId, msg.images || {}); break;
         case 'files': answer(msg.reqId, Array.isArray(msg.items) ? msg.items : []); break;
+        case 'typos': answer(msg.reqId, Array.isArray(msg.typos) ? msg.typos : []); break;
+        case 'spellingSuggestions':
+        case 'words': answer(msg.reqId, Array.isArray(msg.words) ? msg.words : []); break;
         case 'skills': answer(msg.reqId, msg); break;
         case 'insert': insertText(msg.text); break;
         case 'unsentText': restoreUnsentText(msg.text); break;
@@ -1522,7 +1525,14 @@
     input.style.height = 'auto';
     const borders = input.offsetHeight - input.clientHeight;
     input.style.height = input.scrollHeight + borders + 'px';
+    if (inputOverlay) inputOverlay.sync();
   }
+
+  /** The layer behind the box that draws typo underlines and the grey word hint; set once the box is ready. */
+  let inputOverlay = null;
+  /** The box's spell checking and word hints; set once the box is ready. */
+  let spelling = null;
+  let wordHints = null;
   let resizeFrame = 0;
   window.addEventListener('resize', () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(fitInput); });
 
@@ -1536,6 +1546,8 @@
     input.value = text;
     input.setSelectionRange(caret, caret);
     fitInput();
+    if (spelling) spelling.textChanged();
+    if (wordHints) wordHints.update();
     saveUnsentTextSoon();
   }
 
@@ -1950,8 +1962,10 @@
     s.setProperty('--add', t.add); s.setProperty('--del', t.del); s.setProperty('--ok', t.ok);
     s.setProperty('--warn', t.warn); s.setProperty('--warn-bg', t.warnBg); s.setProperty('--warn-border', t.warnBorder);
     s.setProperty('--danger', t.danger);
+    if (t.typo) s.setProperty('--typo', t.typo);
     s.setProperty('color-scheme', t.dark ? 'dark' : 'light');
     fitInput();
+    if (inputOverlay) inputOverlay.relayout();
   }
 
   /**
@@ -2109,13 +2123,22 @@
   /** How long typing must pause before the IDE is asked for files, in milliseconds. */
   const FILE_QUERY_DELAY_MS = 100;
   let fileQueryTimer = 0;
-  /** The file search the list waits on; an older one the IDE dropped for a newer query never answers. */
-  let fileRequest = 0;
+
+  /** The IDE's latest unanswered request of each type; it answers only the newest, so older ones are forgotten. */
+  const latestAsk = new Map();
+
+  /** Sends [msg] with a new request id and hands its answer to [onReply], dropping any older request of its type. */
+  function askLatest(msg, onReply) {
+    pendingResolve.delete(latestAsk.get(msg.type));
+    const reqId = expectReply(onReply);
+    latestAsk.set(msg.type, reqId);
+    send({ ...msg, reqId });
+  }
 
   /** Stops waiting for the file search in flight, and for one about to be sent. */
   function cancelFileQuery() {
     clearTimeout(fileQueryTimer);
-    pendingResolve.delete(fileRequest);
+    pendingResolve.delete(latestAsk.get('findFiles'));
   }
 
   /**
@@ -2131,10 +2154,7 @@
     },
     items: (query, show) => {
       cancelFileQuery();
-      fileQueryTimer = setTimeout(() => {
-        fileRequest = expectReply(show);
-        send({ type: 'findFiles', reqId: fileRequest, query });
-      }, FILE_QUERY_DELAY_MS);
+      fileQueryTimer = setTimeout(() => askLatest({ type: 'findFiles', query }, show), FILE_QUERY_DELAY_MS);
     },
     cancel: cancelFileQuery,
     row: (f) => ({ label: f.name, detail: f.folder }),
@@ -2154,8 +2174,24 @@
   window.addEventListener('pagehide', saveUnsentText);
   window.TextKeys.install(input, mac);
   labelShortcuts();
+  inputOverlay = window.InputOverlay.install(input);
+  const conversationWords = window.WordHints.wordIndex(document.getElementById('log-content'));
+  const projectWords = (prefix, done) => askLatest({ type: 'findWords', prefix }, done);
   const completion = window.Completion.install(input, document.getElementById('completion'),
-    document.getElementById('completion-status'), [commandCompletion, fileCompletion]);
+    document.getElementById('completion-status'),
+    [commandCompletion, fileCompletion, window.WordHints.completionSource(conversationWords, projectWords)]);
+  wordHints = window.WordHints.install(input, inputOverlay, conversationWords, projectWords, () => completion.isOpen());
+  spelling = window.Spelling.install(input, inputOverlay, document.getElementById('spelling-menu'), {
+    check: (text, done) => askLatest({ type: 'checkSpelling', text }, done),
+    suggest: (word, done) => askLatest({ type: 'spellingSuggestions', word }, done),
+    accept: (word) => send({ type: 'acceptWord', word }),
+  }, { h, focusItem: focusMenuItem });
+  input.addEventListener('keydown', (e) => {
+    if (!e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || e.code !== 'Space') return;
+    e.preventDefault();
+    completion.open();
+    wordHints.update();
+  });
   fitInput();
   sendBtn.addEventListener('click', submit);
   activityStop.addEventListener('click', () => send({ type: 'interrupt' }));

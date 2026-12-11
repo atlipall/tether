@@ -464,6 +464,48 @@ class ChatBridgeTest : BasePlatformTestCase() {
         assertEquals(2L, filesAnswer().long("reqId"))
     }
 
+    fun testCheckSpellingAnswersWithTheRangesOfTypos() {
+        bridge.handle("""{"type":"checkSpelling","reqId":3,"text":"Fix recieve `wrold` bug"}""")
+        val answer = answerOf("typos")
+        assertEquals(3L, answer.long("reqId"))
+        val typo = answer.arr("typos")!!.single().jsonObject
+        assertEquals(4L, typo.long("start"))
+        assertEquals(11L, typo.long("end"))
+    }
+
+    fun testSpellingSuggestionsOfferTheIntendedWord() {
+        bridge.handle("""{"type":"spellingSuggestions","reqId":4,"word":"recieve"}""")
+        val answer = answerOf("spellingSuggestions")
+        assertEquals(4L, answer.long("reqId"))
+        assertTrue(answer.arr("words")!!.map { (it as JsonPrimitive).content }.contains("receive"))
+    }
+
+    fun testAnAcceptedWordIsNoLongerATypo() {
+        bridge.handle("""{"type":"acceptWord","word":"tetherish"}""")
+        bridge.handle("""{"type":"checkSpelling","reqId":5,"text":"so tetherish"}""")
+        assertTrue(answerOf("typos").arr("typos")!!.isEmpty())
+    }
+
+    fun testFindWordsAnswersWithProjectNamesStartingWithThePrefix() {
+        myFixture.addFileToProject("src/Completion.js", "class CompletionList {}\nfunction completeWord() {}")
+        bridge.handle("""{"type":"findWords","reqId":6,"prefix":"Compl"}""")
+        val answer = answerOf("words")
+        assertEquals(6L, answer.long("reqId"))
+        val words = answer.arr("words")!!.map { (it as JsonPrimitive).content }
+        assertTrue(words.toString(), "CompletionList" in words && words.all { it.startsWith("Compl") && it != "Compl" })
+    }
+
+    fun testFindWordsSkipsAPrefixTooShortToSearch() {
+        bridge.handle("""{"type":"findWords","reqId":9,"prefix":"Co"}""")
+        assertTrue(answerOf("words").arr("words")!!.isEmpty())
+    }
+
+    /** The bridge's last answer of [type], once the background work has finished. */
+    private fun answerOf(type: String): JsonObject {
+        PlatformTestUtil.waitWithEventsDispatching("no $type answer", { posted.any { it.str("type") == type } }, 10)
+        return posted.last { it.str("type") == type }
+    }
+
     /** The page's answer to its file search, once the background search has finished. */
     private fun filesAnswer(): JsonObject {
         PlatformTestUtil.waitWithEventsDispatching("no files answer", { posted.any { it.str("type") == "files" } }, 10)

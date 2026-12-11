@@ -1,7 +1,7 @@
 :root {
   --bg: #1e1f22; --fg: #dfe1e5; --muted: #8c8f94; --border: #393b40; --accent: #589df6;
   --code-bg: #2b2d30; --add: #2f5a3a; --del: #5a2f2f; --danger: #c75450; --ok: #5fb865; --warn: #d29922;
-  --warn-bg: #3d3223; --warn-border: #5e4d33; --primary-bg: #3574f0; --primary-fg: #fff; --sel-bg: #2e436e; --sel-fg: #fff;
+  --typo: #659c6b; --warn-bg: #3d3223; --warn-border: #5e4d33; --primary-bg: #3574f0; --primary-fg: #fff; --sel-bg: #2e436e; --sel-fg: #fff;
   --font: system-ui, sans-serif; --font-size: 13px;
   --glyph-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3.2 3.2L13 4.5' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --glyph-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 6L8 10.5 12.5 6' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -70,7 +70,7 @@ img.openable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 #input-box { position: relative; display: flex; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; }
 #input-box:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
 #input-box.drop-target { outline: 2px dashed var(--accent); outline-offset: -1px; background: color-mix(in srgb, var(--accent) 10%, var(--code-bg)); }
-#input { flex: 1; min-width: 0; resize: none; min-height: 4.5em; max-height: 50vh; overflow-y: auto; background: transparent; color: var(--fg); border: 0; padding: 8px 44px 8px 10px; font: inherit; }
+#input { position: relative; flex: 1; min-width: 0; resize: none; min-height: 4.5em; max-height: 50vh; overflow-y: auto; background: transparent; color: var(--fg); border: 0; padding: 8px 44px 8px 10px; font: inherit; }
 #input:focus-visible { outline: none; }
 #send { position: absolute; right: 6px; bottom: 6px; width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: var(--primary-bg); color: var(--primary-fg); }
 #send svg { width: 15px; height: 15px; }
@@ -87,7 +87,13 @@ img.openable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 #mode-label { font-size: .9em; }
 .picker { position: relative; min-width: 0; }
 #composer-tools .composer-tool[aria-expanded="true"] { background: var(--code-bg); color: var(--fg); }
-.picker-menu, .completion { z-index: 10; overflow-y: auto; overscroll-behavior: contain; padding: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+.input-overlay { position: absolute; box-sizing: border-box; margin: 0; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; color: transparent; pointer-events: none; user-select: none; }
+.input-hint-text { position: absolute; white-space: pre; color: var(--muted); }
+::highlight(typo) { text-decoration: underline wavy var(--typo); text-decoration-skip-ink: none; text-underline-offset: 2px; }
+.spelling-menu { position: fixed; inset: auto; margin: 0; min-width: 12em; max-width: min(24em, calc(100vw - 8px)); color: var(--fg); }
+.spelling-menu [role="menuitem"] { color: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spelling-menu [role="menuitem"]:disabled { color: var(--muted); cursor: default; }
+.picker-menu, .completion, .spelling-menu { z-index: 10; overflow-y: auto; overscroll-behavior: contain; padding: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 4px 16px rgba(0,0,0,.35); }
 .completion { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); max-height: min(240px, 40vh); }
 .completion[hidden], #hint-commands[hidden] { display: none; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -101,7 +107,7 @@ img.openable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 .picker-menu [role="menuitemradio"] { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 6px; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
 .picker-menu [role="menuitemradio"]::before { content: ""; width: 14px; height: 12px; flex: none; }
 .picker-menu [aria-checked="true"]::before { --glyph: var(--glyph-check); }
-.picker-menu [role="menuitemradio"]:focus, .skills-menu [role="menuitem"]:hover, .skills-menu [role="menuitem"]:focus, .skills-use:focus-visible { outline: none; background: var(--sel-bg); color: var(--sel-fg); }
+.picker-menu [role="menuitemradio"]:focus, .skills-menu [role="menuitem"]:hover, .skills-menu [role="menuitem"]:focus, .spelling-menu [role="menuitem"]:is(:hover, :focus):not(:disabled), .skills-use:focus-visible { outline: none; background: var(--sel-bg); color: var(--sel-fg); }
 button { background: var(--code-bg); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 3px 8px; font: inherit; cursor: pointer; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .q-other:focus-visible { outline-offset: -1px; }
@@ -313,9 +319,9 @@ img.md-img { display: block; max-width: 100%; max-height: 400px; margin: 4px 0; 
 .skills-icon:hover, .skills-icon[aria-expanded="true"] { color: var(--fg); border-color: var(--border); }
 .skills-icon .glyph { width: 14px; height: 14px; }
 .skills-menu.picker-menu { position: absolute; z-index: 1; right: 2px; top: calc(100% - 2px); min-width: 180px; overflow: visible; }
-.skills-menu [role="menuitem"] { display: block; width: 100%; padding: 4px 8px; text-align: left; background: transparent; border: 0; border-radius: 4px; }
+.skills-menu [role="menuitem"], .spelling-menu [role="menuitem"] { display: block; width: 100%; padding: 4px 8px; text-align: left; background: transparent; border: 0; border-radius: 4px; }
 .skills-menu .danger { color: var(--danger); }
-.skills-menu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--border); }
+.skills-menu hr, .spelling-menu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--border); }
 .skills-note { margin: 0; padding: 6px 6px 8px; color: var(--muted); }
 .skills-note .link { padding: 0 2px; }
 .skills-foot { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; border-top: 1px solid var(--border); }

@@ -33,6 +33,7 @@ dependencies {
         bundledPlugin("intellij.testRunner.plugin")
         bundledPlugin("org.jetbrains.plugins.terminal")
         bundledModule("intellij.platform.vcs.impl")
+        bundledModule("intellij.spellchecker")
         testFramework(TestFrameworkType.Platform)
     }
     testImplementation("junit:junit:4.13.2")

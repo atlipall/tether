@@ -10,6 +10,7 @@
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.jcef</depends>
     <depends>com.intellij.modules.vcs</depends>
+    <depends>com.intellij.modules.spellchecker</depends>
     <!-- TypeScript service errors for the diagnostics tool; the plugin works without it. -->
     <depends optional="true" config-file="tether-javascript.xml">JavaScript</depends>
     <!-- "Send Failures to Tether" in the test runner. -->

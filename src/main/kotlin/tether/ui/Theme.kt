@@ -4,6 +4,8 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diff.DiffColors
 import com.intellij.openapi.editor.colors.EditorColorsManager
 import com.intellij.openapi.editor.colors.TextAttributesKey
+import com.intellij.openapi.editor.markup.TextAttributes
+import com.intellij.spellchecker.SpellCheckerSeveritiesProvider
 import com.intellij.ui.ColorUtil
 import com.intellij.ui.JBColor
 import com.intellij.util.messages.Topic
@@ -51,9 +53,15 @@ object Theme {
             .map { ColorUtil.mix(color, strong, it / 10.0) }
             .firstOrNull { ColorUtil.getContrast(it, background) >= MIN_TEXT_CONTRAST } ?: strong
 
+    /** The colour [pick] takes from what the editor's colour scheme gives [key], or [fallback] when it has none. */
+    private fun schemeColor(key: TextAttributesKey, fallback: Color, pick: (TextAttributes) -> Color?): Color =
+        EditorColorsManager.getInstance().globalScheme.getAttributes(key)?.let(pick) ?: fallback
+
     /** The background the editor's colour scheme gives [key], or [fallback] when the scheme has none. */
-    private fun schemeBackground(key: TextAttributesKey, fallback: Color): Color =
-        EditorColorsManager.getInstance().globalScheme.getAttributes(key)?.backgroundColor ?: fallback
+    private fun schemeBackground(key: TextAttributesKey, fallback: Color): Color = schemeColor(key, fallback) { it.backgroundColor }
+
+    /** The colour of the editor's wavy underline under a typo, or a green like the default scheme's when it has none. */
+    private fun typoColor(): Color = schemeColor(SpellCheckerSeveritiesProvider.TYPO_KEY, Color(0x659C6B)) { it.effectColor }
 
     /** The green the IDE uses for success, from the theme when it names one. */
     private val success = JBColor.namedColor("Label.successForeground", JBColor(Color(0x2E7D32), Color(0x5FB865)))
@@ -80,6 +88,7 @@ object Theme {
             put("warnBorder", hex(JBUI.CurrentTheme.Banner.WARNING_BORDER_COLOR))
             put("add", hex(schemeBackground(DiffColors.DIFF_INSERTED, JBColor(Color(0xD7F5DD), Color(0x2F5A3A)))))
             put("del", hex(schemeBackground(DiffColors.DIFF_DELETED, JBColor(Color(0xF9D7D7), Color(0x5A2F2F)))))
+            put("typo", hex(typoColor()))
             put("codeBg", hex(EditorColorsManager.getInstance().globalScheme.defaultBackground))
             put("font", font.family)
             put("fontSize", fontSize(font.size, TetherSettings.getInstance().state.chatFontPercent))

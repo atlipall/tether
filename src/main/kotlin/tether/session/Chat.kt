@@ -516,7 +516,7 @@ class Chat(
     @Volatile private var shownCanMessage = true
 
     /** Whether the chat can message others; true while a draft, since the session only knows once it has opened. */
-    private fun canMessageNow() = !started || session.canMessage
+    fun canMessageNow() = !started || session.canMessage
 
     /** When the session last became idle; null while it is not. Read when a message goes out, see [Checkpoints.mark]. */
     @Volatile private var idleSince: Long? = null
@@ -891,16 +891,18 @@ class Chat(
     /**
      * Sends [text] from chat [from] as this chat's next message, [hops] chat-to-chat hops from the user (see
      * [ChatMessages]). Goes through the same queue as a typed message, with the edit and git notes but no editor
-     * context, since it isn't from the user. Starts the chat when it is a draft. EDT only.
+     * context, since it isn't from the user. Starts the chat when it is a draft. Returns false, and does nothing, when
+     * the chat is dead or fails to start, so the message wasn't accepted. EDT only.
      */
-    fun receive(from: ChatRef, text: String, hops: Int) {
-        if (session.state == SessionState.DEAD) return
+    fun receive(from: ChatRef, text: String, hops: Int): Boolean {
+        if (session.state == SessionState.DEAD) return false
         if (!started) {
             start()
-            if (session.state == SessionState.DEAD) return
+            if (session.state == SessionState.DEAD) return false
         }
         outbox += Outgoing(ChatMessages.compose(from, hops, text), editNote(this), emptyList(), emptyList(), bare = false, withContext = false)
         pump()
+        return true
     }
 
     /** Holds [text] for chat [to] until the user sends or discards it; the chat waits for the user meanwhile. Any thread. */
@@ -920,13 +922,12 @@ class Chat(
 
     /** Applies [change] to the held messages and tells the view and the watchers when they changed. */
     private fun changeHeld(change: (List<HeldMessage>) -> List<HeldMessage>) {
-        val now = synchronized(heldLock) {
+        synchronized(heldLock) {
             val next = change(heldMessages)
             if (next == heldMessages) return
             heldMessages = next
-            next
+            view?.held(next)
         }
-        view?.held(now)
         onStatusChanged?.invoke(false)
         workChanged()
     }
@@ -1049,7 +1050,7 @@ class Chat(
 
     /** Puts queued message [id] back into the message box instead of sending it. */
     fun editQueued(id: String) {
-        session.unqueue(id)?.text?.takeIf { it.isNotBlank() }?.let(::insert)
+        session.unqueue(id)?.text?.let { ChatMessages.parse(it)?.body ?: it }?.takeIf { it.isNotBlank() }?.let(::insert)
     }
 
     /** Reverts the files, the conversation or both to before message [itemId], as the user picks. EDT. */
@@ -1138,5 +1139,5 @@ class Chat(
     }
 }
 
-/** The text of each user message in [items], in order. */
-private fun userTexts(items: Collection<ChatItem>): List<String> = items.filterIsInstance<ChatItem.UserText>().map { it.text }
+/** The text of each message the user typed in [items], in order; messages from other chats are left out. */
+private fun userTexts(items: Collection<ChatItem>): List<String> = items.filterIsInstance<ChatItem.UserText>().filter { it.from == null }.map { it.text }

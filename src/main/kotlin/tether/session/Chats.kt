@@ -123,16 +123,21 @@ class Chats(private val project: Project) : Disposable, ChatDirectory {
     fun sendHeld(from: Chat, id: String) {
         val message = from.takeHeld(id) ?: return
         val to = byRef(message.to.id) ?: return from.notice("\"${message.to.name}\" was closed, so the message wasn't sent.")
-        deliver(from.ref, to, message.text, hops = 0)
+        (deliver(from.ref, to, message.text, hops = 0) as? Delivery.Missing)?.let { from.notice(it.reason) }
     }
 
-    /** Hands [text] to [to] on the EDT, waiting for it; says whether it starts now or waits behind a running turn. */
+    /**
+     * Hands [text] to [to] on the EDT, waiting for it; says whether it starts now or waits behind a running turn, or
+     * that [to] has stopped and didn't take it.
+     */
     private fun deliver(from: ChatRef, to: Chat, text: String, hops: Int): Delivery {
         var busy = false
+        var accepted = false
         ApplicationManager.getApplication().invokeAndWait({
             busy = to.busy
-            to.receive(from, text, hops)
+            accepted = to.receive(from, text, hops)
         }, ModalityState.any())
+        if (!accepted) return Delivery.Missing("\"${to.ref.name}\" has stopped, so the message wasn't delivered.")
         return if (busy) Delivery.Queued(to.ref) else Delivery.Sent(to.ref)
     }
 
@@ -149,7 +154,7 @@ class Chats(private val project: Project) : Disposable, ChatDirectory {
         folder = chat.cwd,
         branch = chat.shownBranch ?: chat.homeBranch,
         ticket = chat.session.sessionId?.let { id -> TicketStore.getInstance(project).read { it.current(id)?.displayId } },
-        canReply = chat.session.canMessage,
+        canReply = chat.canMessageNow(),
     )
 
     fun mainSpec(): ChatSpec = ChatSpec.inProject(projectDir)

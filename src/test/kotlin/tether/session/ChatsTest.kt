@@ -1679,6 +1679,33 @@ class ChatsTest : BasePlatformTestCase() {
         assertEquals(Delivery.Queued(b.ref), chats.send(a.id, b.ref.id, "hi"))
     }
 
+    fun testHopsCarryThroughAQueuedMessageAndTheNextHopIsHeld() {
+        val a = chats.open(chats.mainSpec()).also { it.start() }
+        val b = chats.open(chats.mainSpec()).also { it.start() }
+        val c = chats.open(chats.mainSpec()).also { it.start() }
+        b.send("busy work")
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        a.receive(c.ref, "x", hops = 1)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(Delivery.Queued(b.ref), chats.send(a.id, b.ref.id, "hi"))
+        connections[1].emit(Fx.result())
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(2, b.turnHops)
+        assertEquals(Delivery.Sent(c.ref), chats.send(b.id, c.ref.id, "on"))
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(3, c.turnHops)
+        assertEquals(Delivery.Held(a.ref), chats.send(c.id, a.ref.id, "again"))
+    }
+
+    fun testSendToAStoppedChatSaysMissing() {
+        val a = chats.open(chats.mainSpec()).also { it.start() }
+        chats.connector = { throw ClaudeNotFoundException() }
+        val b = chats.open(chats.mainSpec()).also { it.start() }
+        assertEquals(SessionState.DEAD, b.session.state)
+        val outcome = chats.send(a.id, b.ref.id, "hi")
+        assertEquals(Delivery.Missing("\"${b.ref.name}\" has stopped, so the message wasn't delivered."), outcome)
+    }
+
     fun testASendPastTheHopLimitIsHeldInTheSendingChat() {
         val a = chats.open(chats.mainSpec()).also { it.start() }
         val b = chats.open(chats.mainSpec()).also { it.start() }

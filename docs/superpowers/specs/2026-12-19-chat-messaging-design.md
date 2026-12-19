@@ -64,7 +64,7 @@ It runs without asking the user (`readOnly = true` on the tool, so it is allowed
   - A paused chat keeps it queued until resumed.
   - A chat with no session yet starts one.
 - No editor context is attached, because the message isn't from the user.
-- The agent gets a fixed header, a blank line, then the text: `Message from Tether chat "<name>" (id <id>). Reply with mcp__tether__send_message if it asks for something back.`
+- The agent gets a fixed header, a blank line, then the text: `Message from Tether chat "<name>" (id <id>, hop <n>). Reply with Tether's send_message tool if it asks for something back.` The hop count is how the loop guard knows a turn's hops. Leading IDE notes are stripped before the header is read, for Claude and ACP transcripts alike.
 - `ChatItem.UserText` gains `from: ChatRef?` (name and id). When a transcript is resumed, the header is recognised and parsed back into `from`, so the label survives restarts for Claude and ACP alike.
 
 ## Loop guard
@@ -98,7 +98,7 @@ Non-modal throughout. Nothing interrupts the user; held messages wait in their o
 
 - **Received message:** shown as a user message, marked as not the user's. It has a "From *name*" label above it and a secondary-tinted bubble instead of the accent colour. The name is a link that selects the sender's tab, if it is still open.
 - **Sent message:** the `send_message` call shows as a compact tool row, "Message to *name*", with the text revealed on expand and its outcome shown as Sent, Queued or Held.
-- **Held message:** an inline banner above the message box in the sending tab reads "Held a message to *name*: '<first line>' — 4th in a row between chats without you", with **Send** and **Discard** buttons. Several held messages stack in one banner, each with its own buttons. The tab shows the existing attention badge (`TabAttention`) while any are held.
+- **Held message:** an inline banner above the message box in the sending tab reads "Held a message to *name*: '<first line>' — held so chats don't message each other in a loop without you", with **Send** and **Discard** buttons. Several held messages stack in one banner, each with its own buttons. The tab shows the existing attention badge (`TabAttention`) while any are held.
 - **Receive-only ACP chat:** the agent picker's tooltip says "Can be messaged by other chats, but can't message them."
 
 ## Testing

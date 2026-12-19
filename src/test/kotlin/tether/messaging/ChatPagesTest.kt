@@ -36,6 +36,11 @@ class ChatPagesTest {
         assertNull(older.before)
     }
 
+    @Test fun aStreamingFragmentIsLeftOut() {
+        val items = listOf(user(1), ChatItem.AssistantText("a1", "half an ans", streaming = true))
+        assertEquals(listOf("User: ask 1"), ChatPages.page(items, 20, null).lines)
+    }
+
     @Test fun aLongReplyIsCut() {
         val line = ChatPages.page(listOf(reply(1, "x".repeat(2500))), 20, null).lines.single()
         assertTrue(line, line.endsWith("… [cut: 500 more characters]"))

@@ -42,7 +42,7 @@ class ChatToolServer(private val executor: Executor = AppExecutorUtil.getAppExec
     }
 
     @Synchronized
-    private fun listening(): HttpServer = http ?: HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).also {
+    private fun listening(): HttpServer = http ?: HttpServer.create(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0).also {
         it.createContext(PATH, ::handle)
         it.executor = executor
         it.start()

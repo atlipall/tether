@@ -14,7 +14,7 @@ class ChatMessagesTest {
 
     @Test fun theHeaderNamesTheSenderAndHowToReply() {
         val text = ChatMessages.compose(payments, 1, "hi")
-        assertEquals("Message from Tether chat \"Payments refactor\" (id c3, hop 1). Reply with mcp__tether__send_message if it asks for something back.\n\nhi", text)
+        assertEquals("Message from Tether chat \"Payments refactor\" (id c3, hop 1). Reply with Tether's send_message tool if it asks for something back.\n\nhi", text)
     }
 
     @Test fun aNameWithQuotesSurvives() {
@@ -29,5 +29,9 @@ class ChatMessagesTest {
 
     @Test fun aHeaderLaterInTheTextDoesNotCount() {
         assertNull(ChatMessages.parse("quote: " + ChatMessages.compose(payments, 1, "x")))
+    }
+
+    @Test fun anOverlongHopNumberIsNotAMessage() {
+        assertNull(ChatMessages.parse(ChatMessages.compose(payments, 1, "x").replace("hop 1", "hop 99999999999")))
     }
 }

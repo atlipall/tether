@@ -15,7 +15,7 @@ object ChatMessages {
     /** The most chat-to-chat hops in a row without the user; a send past it is held for the user. */
     const val MAX_HOPS = 3
 
-    private const val REPLY_HINT = "Reply with mcp__tether__send_message if it asks for something back."
+    private const val REPLY_HINT = "Reply with Tether's send_message tool if it asks for something back."
     private val HEADER = Regex("""\AMessage from Tether chat "(.*)" \(id (c\d+), hop (\d+)\)\. ${Regex.escape(REPLY_HINT)}\n\n""")
 
     /** [text] as chat [from] sends it, [hops] hops from the user. */
@@ -26,7 +26,7 @@ object ChatMessages {
     fun parse(text: String): Received? {
         val match = HEADER.find(text) ?: return null
         val (name, id, hops) = match.destructured
-        return Received(ChatRef(id, name), hops.toInt(), text.substring(match.range.last + 1))
+        return Received(ChatRef(id, name), hops.toIntOrNull() ?: return null, text.substring(match.range.last + 1))
     }
 
     /** The hops of the message [text]: 0 for one the user typed. */

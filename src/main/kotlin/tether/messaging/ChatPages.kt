@@ -45,7 +45,7 @@ object ChatPages {
         is ChatItem.UserText -> ChatMessages.parse(item.text)
             ?.let { "From \"${it.from.name}\" (${it.from.id}): ${it.body}" }
             ?: "User: ${item.text}"
-        is ChatItem.AssistantText -> if (item.parentId == null && !item.commandOutput) "Reply: ${cut(item.text)}" else null
+        is ChatItem.AssistantText -> if (item.parentId == null && !item.commandOutput && !item.streaming) "Reply: ${cut(item.text)}" else null
         is ChatItem.ToolCall -> if (item.parentId == null) "Tool: ${item.name}${summary(item)?.let { " — $it" }.orEmpty()} (${outcome(item.status)})" else null
         is ChatItem.TurnResult -> if (item.isError) "Turn failed: ${item.text.orEmpty()}" else null
         else -> null

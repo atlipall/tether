@@ -120,15 +120,39 @@ class AcpSessionTest {
         assertTrue(s.canMessage)
     }
 
+    @Test fun canMessageIsFalseWhenARestartCannotCreateItsClient() {
+        val s = session(AgentInfo(loadSession = true, images = true, httpMcp = true), failCreateAfter = 1, mcp = { endpoint })
+        client.ready()
+        assertTrue(s.canMessage)
+        client.listener.onClosed(0, "")
+
+        s.restart()
+
+        assertEquals(SessionState.DEAD, s.state)
+        assertFalse(s.canMessage)
+    }
+
+    @Test fun canMessageIsFalseOnceTheAgentProcessEnds() {
+        val s = session(AgentInfo(loadSession = true, images = true, httpMcp = true), mcp = { endpoint })
+        client.ready()
+        assertTrue(s.canMessage)
+
+        client.listener.onClosed(1, "boom")
+
+        assertEquals(SessionState.DEAD, s.state)
+        assertFalse(s.canMessage)
+    }
+
     private fun session(
         info: AgentInfo = AgentInfo(loadSession = true, images = true),
         failCreate: Boolean = false,
+        failCreateAfter: Int = 0,
         resumeId: String? = null,
         mode: String? = null,
         mcp: (() -> McpEndpoint?)? = null,
     ) = AcpSession(
         newClient = {
-            if (failCreate) throw IllegalStateException("hermes not found")
+            if (failCreate || (failCreateAfter > 0 && clients.size >= failCreateAfter)) throw IllegalStateException("hermes not found")
             FakeAcpClient(info).also { clients += it }
         },
         listener = listener,

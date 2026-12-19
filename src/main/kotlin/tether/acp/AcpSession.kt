@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
  * session where the agent can. A supplied [resumeId] loads its history into a fresh chat; later reconnects omit the
  * already-shown replay. [name] names the agent in notices. [mode] is the mode the session was left in, asked for again
  * whenever the session opens. [mcp] is the chat tools' HTTP endpoint, offered when the agent takes HTTP MCP servers;
- * null offers none. [canMessage] is true once a session opened with the endpoint. Thread-safe.
+ * null offers none. [canMessage] is true while a session opened with the endpoint is alive. Thread-safe.
  */
 class AcpSession(
     private val newClient: () -> AcpClient,
@@ -43,7 +43,9 @@ class AcpSession(
     override val cwdReported: Boolean get() = true
     override val setup: SessionSetup get() = SessionSetup()
     @Volatile private var messaging = false
-    override val canMessage: Boolean get() = messaging
+
+    /** True while a session that opened with the chat tools' endpoint is alive; false once the chat is dead. */
+    override val canMessage: Boolean get() = messaging && state != SessionState.DEAD
 
     @Volatile override var sessionId: String? = resumeId
         private set
@@ -96,6 +98,8 @@ class AcpSession(
         synchronized(lock) {
             val gen = ++generation
             wantedMode = modeId
+            messaging = false
+            offered = emptyList()
             val c = try {
                 newClient()
             } catch (e: Exception) {
@@ -105,8 +109,6 @@ class AcpSession(
             }
             client = c
             ready = false
-            messaging = false
-            offered = emptyList()
             listener.onModes(modes)
             setState(SessionState.IDLE)
             c.connect(events(gen))

@@ -4,6 +4,10 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import tether.cli.obj
+import tether.cli.str
+import tether.messaging.ChatMessages
+import tether.messaging.ChatRef
 
 class ChatItemTest {
     @Test fun user() = assertEquals(
@@ -81,4 +85,13 @@ class ChatItemTest {
     @Test fun resultWithoutEditedFilesHasNoList() = assertEquals(
         """{"id":"r1","kind":"result","isError":false,"text":null,"durationMs":5,"costUsd":null}""",
         ChatItem.TurnResult("r1", false, null, 5, null).toJson().toString())
+
+    @Test fun aReceivedMessageShowsItsBodyAndSender() {
+        val item = ChatItem.UserText("u1", ChatMessages.compose(ChatRef("c3", "Payments"), 1, "rerun please"))
+        assertEquals(ChatRef("c3", "Payments"), item.from)
+        val json = item.toJson()
+        assertEquals("rerun please", json.str("text"))
+        assertEquals("c3", json.obj("from")!!.str("id"))
+        assertEquals("Payments", json.obj("from")!!.str("name"))
+    }
 }

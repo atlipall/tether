@@ -6,6 +6,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import tether.messaging.ChatMessages
+import tether.messaging.ChatRef
 
 enum class ToolStatus { RUNNING, AWAITING_PERMISSION, DONE, ERROR, DENIED }
 
@@ -54,6 +57,7 @@ sealed interface ChatItem {
      * the image itself ([AgentSession.imageFile]) in the editor. [attached]: absolute paths of the files and folders
      * attached by reference (see [tether.context.AttachedFiles]); a click opens one. [revertable]:
      * the IDE marked the files' state when this message went out, so they can be reverted to it.
+     * A message another chat sent carries its header in [text]; [from] names that chat.
      */
     data class UserText(
         override val id: String,
@@ -61,7 +65,10 @@ sealed interface ChatItem {
         val images: List<String> = emptyList(),
         val revertable: Boolean = false,
         val attached: List<String> = emptyList(),
-    ) : ChatItem
+    ) : ChatItem {
+        /** The chat that sent this message (see [ChatMessages]); null for one the user typed. */
+        val from: ChatRef? get() = ChatMessages.parse(text)?.from
+    }
     /** [commandOutput]: a local command's plain-text output (see [tether.cli.CliEvent.AssistantText]), shown as written. */
     data class AssistantText(override val id: String, val text: String, val streaming: Boolean, val parentId: String? = null, val commandOutput: Boolean = false) : ChatItem
     data class ToolCall(
@@ -118,7 +125,9 @@ fun ChatItem.toJson(): JsonObject = buildJsonObject {
     when (val item = this@toJson) {
         is ChatItem.UserText -> {
             put("kind", "user")
-            put("text", item.text)
+            val received = ChatMessages.parse(item.text)
+            put("text", received?.body ?: item.text)
+            received?.let { r -> putJsonObject("from") { put("id", r.from.id); put("name", r.from.name) } }
             if (item.images.isNotEmpty()) put("images", JsonArray(item.images.map(::JsonPrimitive)))
             if (item.attached.isNotEmpty()) put("attached", JsonArray(item.attached.map(::JsonPrimitive)))
             if (item.revertable) put("revertable", true)

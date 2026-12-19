@@ -24,6 +24,8 @@ import tether.testutil.FakeConnection
 import tether.testutil.git
 import tether.testutil.gitAvailable
 import tether.testutil.Fx
+import tether.messaging.ChatMessages
+import tether.messaging.ChatRef
 import tether.testutil.TestImages
 import tether.image.FileAttachment
 import tether.image.ImageAttachment
@@ -62,6 +64,8 @@ class ChatsTest : BasePlatformTestCase() {
         override fun queue(messages: List<QueuedMessage>) { queues += messages }
         val models = mutableListOf<ModelChoice>()
         override fun model(choice: ModelChoice) { models += choice }
+        val held = mutableListOf<List<HeldMessage>>()
+        override fun held(messages: List<HeldMessage>) { held += messages }
     }
 
     private val settings get() = TetherSettings.getInstance().state
@@ -877,6 +881,48 @@ class ChatsTest : BasePlatformTestCase() {
         chat.send("lost")
         assertTrue(connections.single().userMessages().isEmpty())
         assertEquals("main", chat.title)
+    }
+
+    fun testAReceivedMessageGoesOutWithTheHeaderAndNoEditorContext() {
+        val chat = chats.open(ChatSpec.inProject(root)).also { it.start() }
+        chat.receive(ChatRef("c9", "Payments"), "rerun please", hops = 1)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        val sent = connections.last().userMessages().single()
+        assertTrue(sent, sent.endsWith(ChatMessages.compose(ChatRef("c9", "Payments"), 1, "rerun please")))
+        assertFalse(sent, sent.contains("<editor-context"))
+    }
+
+    fun testTurnHopsFollowTheMessageThatStartedTheTurn() {
+        val chat = chats.open(ChatSpec.inProject(root)).also { it.start() }
+        chat.receive(ChatRef("c9", "Payments"), "x", hops = 2)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(2, chat.turnHops)
+    }
+
+    fun testATypedMessageResetsTurnHops() {
+        val chat = chats.open(ChatSpec.inProject(root)).also { it.start() }
+        chat.receive(ChatRef("c9", "Payments"), "x", hops = 2)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        connections.last().emit(Fx.result())
+        chat.send("my own")
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(0, chat.turnHops)
+    }
+
+    fun testHeldMessagesMakeTheChatWaitAndCanBeTakenOrDiscarded() {
+        val chat = chats.open(ChatSpec.inProject(root))
+        val view = RecordingView()
+        chat.attach(view)
+        chat.hold(ChatRef("c9", "Payments"), "one")
+        chat.hold(ChatRef("c9", "Payments"), "two")
+        assertTrue(chat.waiting)
+        assertEquals(listOf("one", "two"), view.held.last().map { it.text })
+        val first = chat.held.first()
+        assertEquals("one", chat.takeHeld(first.id)!!.text)
+        chat.discardHeld(chat.held.single().id)
+        assertTrue(chat.held.isEmpty())
+        assertFalse(chat.waiting)
+        assertTrue(view.held.last().isEmpty())
     }
 
     fun testSendPrefixesEditNote() {

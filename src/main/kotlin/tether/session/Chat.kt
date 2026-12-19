@@ -15,6 +15,8 @@ import tether.power.AwakeNeed
 import tether.git.PullRequestLookup
 import tether.git.WorkingTrees
 import tether.git.WorktreeBranches
+import tether.messaging.ChatMessages
+import tether.messaging.ChatRef
 import tether.git.currentBranch
 import tether.image.Attachment
 import tether.image.FileAttachment
@@ -77,7 +79,13 @@ interface SessionView {
 
     /** Remote Control's state; never told for an agent without it, which shows no control for it. */
     fun remoteControl(state: RemoteControl) {}
+
+    /** The messages held for the user to send or discard, oldest first; empty hides them. */
+    fun held(messages: List<HeldMessage>) {}
 }
+
+/** A message this chat sent another that [ChatMessages.MAX_HOPS] held for the user to send or discard. */
+data class HeldMessage(val id: String, val to: ChatRef, val text: String)
 
 /** What "Revert to Before This Message" takes back to before a message, as the user chose it. */
 enum class RevertChoice(val label: String, val files: Boolean, val conversation: Boolean) {
@@ -190,6 +198,24 @@ class Chat(
 ) {
     val label: String = spec.label
 
+    /** This chat as other chats name it: `c<id>` and its current [title]. */
+    val ref: ChatRef get() = ChatRef("c$id", title)
+
+    /**
+     * How many chat-to-chat hops led to the running (or last) turn: those of the message that started it, 0 for one the
+     * user typed. A message this turn sends another chat goes out with one more.
+     */
+    @Volatile var turnHops: Int = 0
+        private set
+
+    private val heldLock = Any()
+    private var heldSeq = 0
+    /** Held messages, oldest first; guarded by [heldLock]. */
+    private var heldMessages: List<HeldMessage> = emptyList()
+
+    /** The messages held for the user (see [hold]), oldest first. */
+    val held: List<HeldMessage> get() = synchronized(heldLock) { heldMessages }
+
     /** The commit HEAD was at when this chat started, recorded off the EDT shortly after; null until then or unknown. */
     @Volatile var startCommit: String? = null
 
@@ -293,8 +319,8 @@ class Chat(
     /** True while a turn is running or waiting for the user, or background agents are working. */
     val busy: Boolean get() = synchronized(activityLock) { sessionActivity != null }
 
-    /** True while the turn waits for the user: a question to answer or a tool to allow. */
-    val waiting: Boolean get() = synchronized(activityLock) { sessionActivity == Activity.Waiting }
+    /** True while the chat waits for the user: a question to answer, a tool to allow, or a held message to send or discard. */
+    val waiting: Boolean get() = held.isNotEmpty() || synchronized(activityLock) { sessionActivity == Activity.Waiting }
 
     /**
      * Why this chat wants the computer kept awake: its agent works without waiting for the user, or Remote Control is on
@@ -423,6 +449,7 @@ class Chat(
         override fun onItem(item: ChatItem) {
             val shown = if (item is ChatItem.UserText && checkpoints != null) item.copy(revertable = true) else item
             val before = keep(shown)
+            if (shown is ChatItem.UserText) turnHops = ChatMessages.hopsOf(shown.text)
             view?.item(shown)
             if (agentWorkOf(before) != agentWorkOf(shown)) workChanged()
             if (shown is ChatItem.UserText) checkpoints?.let { c ->
@@ -666,6 +693,7 @@ class Chat(
         queued.takeIf { it.isNotEmpty() }?.let(view::queue)
         processes.takeIf { it.isNotEmpty() }?.let(view::processes)
         remoteControl?.let(view::remoteControl)
+        held.takeIf { it.isNotEmpty() }?.let(view::held)
         synchronized(lock) { pendingInsert.also { pendingInsert = null } }?.let(view::insert)
     }
 
@@ -799,6 +827,7 @@ class Chat(
         val images: List<ImageAttachment>,
         val files: List<FileAttachment>,
         val bare: Boolean,
+        val withContext: Boolean = true,
     ) {
         /** Whether [git] was looked up; the git note comes before the editor context. */
         var gitResolved = false
@@ -844,6 +873,49 @@ class Chat(
         pump()
     }
 
+    /**
+     * Sends [text] from chat [from] as this chat's next message, [hops] chat-to-chat hops from the user (see
+     * [ChatMessages]). Goes through the same queue as a typed message, with the edit and git notes but no editor
+     * context, since it isn't from the user. Starts the chat when it is a draft. EDT only.
+     */
+    fun receive(from: ChatRef, text: String, hops: Int) {
+        if (session.state == SessionState.DEAD) return
+        if (!started) {
+            start()
+            if (session.state == SessionState.DEAD) return
+        }
+        outbox += Outgoing(ChatMessages.compose(from, hops, text), editNote(this), emptyList(), emptyList(), bare = false, withContext = false)
+        pump()
+    }
+
+    /** Holds [text] for chat [to] until the user sends or discards it; the chat waits for the user meanwhile. Any thread. */
+    fun hold(to: ChatRef, text: String) = changeHeld { it + HeldMessage("held-${++heldSeq}", to, text) }
+
+    /** Removes and returns held message [id], for sending; null when it isn't held. Any thread. */
+    fun takeHeld(id: String): HeldMessage? {
+        var taken: HeldMessage? = null
+        changeHeld { list -> list.filterNot { (it.id == id).also { match -> if (match) taken = it } } }
+        return taken
+    }
+
+    /** Drops held message [id]. Any thread. */
+    fun discardHeld(id: String) {
+        changeHeld { list -> list.filterNot { it.id == id } }
+    }
+
+    /** Applies [change] to the held messages and tells the view and the watchers when they changed. */
+    private fun changeHeld(change: (List<HeldMessage>) -> List<HeldMessage>) {
+        val now = synchronized(heldLock) {
+            val next = change(heldMessages)
+            if (next == heldMessages) return
+            heldMessages = next
+            next
+        }
+        view?.held(now)
+        onStatusChanged?.invoke(false)
+        workChanged()
+    }
+
     private fun pump() {
         try {
             drain()
@@ -873,9 +945,9 @@ class Chat(
                 continue
             }
             val resolve = resolveContext
-            if (resolve == null) {
+            if (resolve == null || !next.withContext) {
                 outbox.removeFirst()
-                deliver(next, captureContext(ContextNotes::note))
+                deliver(next, if (next.withContext) captureContext(ContextNotes::note) else null)
                 continue
             }
             val sent = await(next, "Editor context capture", { done -> resolve(this) { done(format(it)) } }) { note ->

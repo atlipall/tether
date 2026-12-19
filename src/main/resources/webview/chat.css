@@ -29,7 +29,7 @@ body { display: flex; flex-direction: column; background: var(--bg); color: var(
 .branch-bar-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 #branch-bar-note { flex-basis: 100%; color: var(--muted); font-size: .9em; overflow-wrap: anywhere; }
 #branch-bar-note.error { color: var(--danger); }
-#held-bar { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--warn-border); background: var(--warn-bg); }
+#held-bar { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-top: 1px solid var(--warn-border); background: var(--warn-bg); }
 #held-bar[hidden] { display: none; }
 .held { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .held-text { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }

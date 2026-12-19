@@ -34,6 +34,15 @@ window.runMessagesTests = function () {
     assert(row.textContent.includes('Queued'), 'The row must show the outcome');
   });
 
+  test('a send row shows no outcome while it runs or when it failed', () => {
+    receive({ type: 'items', items: [
+      { id: 't2', kind: 'tool', name: 'mcp__tether__send_message', input: { chat: 'Payments', text: 'hi' }, status: 'running' },
+      { id: 't3', kind: 'tool', name: 'mcp__tether__send_message', input: { chat: 'Payments', text: 'hi' }, status: 'done', resultPreview: 'Chat not found' },
+    ] });
+    assert(!log().querySelector('[data-id="t2"]').querySelector('.tool-outcome'), 'A running send must show no outcome');
+    assert(!log().querySelector('[data-id="t3"]').querySelector('.tool-outcome'), 'An unknown result must show no outcome');
+  });
+
   test('the held bar is hidden with nothing held', () => {
     receive({ type: 'held', items: [] });
     assert(bar().hidden, 'An empty held bar must be hidden');

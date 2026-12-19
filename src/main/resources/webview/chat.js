@@ -823,7 +823,8 @@
     else { const d = toolDescription(t); desc.textContent = d; if (d) desc.title = d; }
     const side = h('span', { class: 'tool-side' });
     if (t.status === 'error') side.append(h('span', { class: 'tool-failed' }, ' \u00b7 failed'));
-    if (t.name === SEND_MESSAGE && typeof t.resultPreview === 'string') side.append(h('span', { class: 'tool-outcome' }, ' \u00b7 ' + firstLine(t.resultPreview).split(/[ :;]/)[0]));
+    const outcome = t.name === SEND_MESSAGE && t.status === 'done' ? sendOutcome(t.resultPreview) : null;
+    if (outcome) side.append(h('span', { class: 'tool-outcome' }, ' \u00b7 ' + outcome));
     if (t.hasDiff) side.append(h('button', { class: 'link', 'data-action': 'diff', 'data-id': t.id }, 'View diff'));
     if (hasDetails) side.append(rowToggle(t.name));
     const row = h('div', { class: 'tool-row' + (hasDetails ? ' expandable' : ''), 'data-id': t.id },
@@ -960,6 +961,16 @@
     if (details) el.append(details);
     if (t.status === 'awaiting_permission' && t.permissionRequestId) el.append(permissionCard(t));
     if (t.resultPreview) el.append(h('details', {}, h('summary', {}, 'Result'), h('pre', {}, withLinks(clip(t.resultPreview)))));
+  }
+
+  /** The ways a send_message call can end, as the first word of its result. */
+  const SEND_OUTCOMES = ['Sent', 'Queued', 'Held'];
+
+  /** Sent, Queued or Held from a send_message result; null for any other result. */
+  function sendOutcome(result) {
+    if (typeof result !== 'string') return null;
+    const word = firstLine(result).split(/[ :;]/)[0];
+    return SEND_OUTCOMES.includes(word) ? word : null;
   }
 
   /** The states an agent card can be in, in the order the agent box counts them. */
@@ -1462,8 +1473,8 @@
     agentName = current && typeof current.label === 'string' ? current.label : 'the agent';
     agentPicker.button.disabled = !!msg.locked || agents.length < 2;
     setChoices(agentPicker, agents, agent);
-    agentPicker.button.title = msg.locked ? 'This chat runs ' + agentName + '. Start a new chat for another agent.' : 'Agent for this chat';
-    if (msg.canMessage === false) agentPicker.button.title += '. Can be messaged by other chats, but can\u2019t message them';
+    agentPicker.button.title = msg.locked ? 'This chat runs ' + agentName + '. Start a new chat for another agent.' : 'Agent for this chat.';
+    if (msg.canMessage === false) agentPicker.button.title += ' Can be messaged by other chats, but can\u2019t message them.';
     if (changed) { mode = ''; setModes([]); clearModel(); setCommands([]); remoteState = 'off'; remoteBtn.hidden = true; }
     showSkillsButton();
     placeholder = 'Message ' + agentName;

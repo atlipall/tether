@@ -288,6 +288,8 @@ class WebAssetsTest {
     @Test fun thePageHasTheHeldMessageBannerAndItsActions() {
         val page = WebAssets.page()
         assertTrue(page.contains("<section id=\"held-bar\""))
+        assertTrue(page.indexOf("<section id=\"held-bar\"") < page.indexOf("<footer id=\"composer\""))
+        assertTrue(page.indexOf("<section id=\"held-bar\"") > page.indexOf("<div id=\"log-wrap\""))
         assertTrue(page.contains("'heldSend'"))
         assertTrue(page.contains("'showChat'"))
     }

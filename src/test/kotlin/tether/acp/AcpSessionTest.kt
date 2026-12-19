@@ -1,6 +1,7 @@
 package tether.acp
 
 import tether.cli.CliConnection
+import tether.cli.McpEndpoint
 import tether.image.Image
 import tether.image.ImageType
 import tether.session.Activity
@@ -27,11 +28,14 @@ class FakeAcpClient(private val info: AgentInfo = AgentInfo(loadSession = true, 
     val prompts = mutableListOf<Call<String>>()
     val modes = mutableListOf<Call<Unit>>()
     val cancels = mutableListOf<String>()
+    val servers = mutableListOf<List<McpEndpoint>>()
     var closed = false
 
     override fun connect(listener: AcpListener): CompletableFuture<AgentInfo> { this.listener = listener; return connected }
-    override fun newSession(cwd: String) = Call<SessionOpened>(listOf("new", cwd)).also { opens += it }.result
-    override fun loadSession(sessionId: String, cwd: String) = Call<SessionOpened>(listOf("load", sessionId, cwd)).also { opens += it }.result
+    override fun newSession(cwd: String, mcpServers: List<McpEndpoint>) =
+        Call<SessionOpened>(listOf("new", cwd)).also { opens += it; servers += mcpServers }.result
+    override fun loadSession(sessionId: String, cwd: String, mcpServers: List<McpEndpoint>) =
+        Call<SessionOpened>(listOf("load", sessionId, cwd)).also { opens += it; servers += mcpServers }.result
     override fun prompt(sessionId: String, text: String, images: List<Image>) = Call<String>(listOf(sessionId, text, images)).also { prompts += it }.result
     override fun setMode(sessionId: String, modeId: String) = Call<Unit>(listOf(sessionId, modeId)).also { modes += it }.result
     override fun cancel(sessionId: String) { cancels += sessionId }
@@ -63,11 +67,29 @@ class AcpSessionTest {
     private val allow = PermissionOption("allow_once", "Allow once", "allow_once")
     private val deny = PermissionOption("deny", "Deny", "reject_once")
 
+    private val endpoint = McpEndpoint("http://127.0.0.1:5/mcp", "tok")
+
+    @Test fun anAgentWithHttpMcpOpensWithTheChatToolsAndCanMessage() {
+        val s = session(AgentInfo(loadSession = true, images = true, httpMcp = true), mcp = { endpoint })
+        assertFalse(s.canMessage)
+        client.ready()
+        assertEquals(listOf(listOf(endpoint)), client.servers)
+        assertTrue(s.canMessage)
+    }
+
+    @Test fun anAgentWithoutHttpMcpOpensWithNoServersAndCannotMessage() {
+        val s = session(AgentInfo(loadSession = true, images = true, httpMcp = false), mcp = { endpoint })
+        client.ready()
+        assertEquals(listOf(emptyList<McpEndpoint>()), client.servers)
+        assertFalse(s.canMessage)
+    }
+
     private fun session(
         info: AgentInfo = AgentInfo(loadSession = true, images = true),
         failCreate: Boolean = false,
         resumeId: String? = null,
         mode: String? = null,
+        mcp: (() -> McpEndpoint?)? = null,
     ) = AcpSession(
         newClient = {
             if (failCreate) throw IllegalStateException("hermes not found")
@@ -78,6 +100,7 @@ class AcpSessionTest {
         name = "hermes",
         resumeId = resumeId,
         mode = mode,
+        mcp = mcp,
     ).also { active = it; it.start() }
 
     private fun ready(info: AgentInfo = AgentInfo(loadSession = true, images = true)) = session(info).also { client.ready() }

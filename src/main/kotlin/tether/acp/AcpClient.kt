@@ -1,5 +1,6 @@
 package tether.acp
 
+import tether.cli.McpEndpoint
 import tether.cli.SlashCommand
 import tether.image.Image
 import tether.session.Choice
@@ -15,9 +16,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 interface AcpClient {
     /** Starts the agent and sends `initialize`. */
     fun connect(listener: AcpListener): CompletableFuture<AgentInfo>
-    fun newSession(cwd: String): CompletableFuture<SessionOpened>
-    /** Updates that replay the history arrive before the future completes. */
-    fun loadSession(sessionId: String, cwd: String): CompletableFuture<SessionOpened>
+    /** [mcpServers] are offered to the agent as HTTP MCP servers; only pass them when [AgentInfo.httpMcp]. */
+    fun newSession(cwd: String, mcpServers: List<McpEndpoint> = emptyList()): CompletableFuture<SessionOpened>
+    /** Updates that replay the history arrive before the future completes. [mcpServers] are offered as for [newSession]. */
+    fun loadSession(sessionId: String, cwd: String, mcpServers: List<McpEndpoint> = emptyList()): CompletableFuture<SessionOpened>
     /** Completes with the ACP stop reason, e.g. `end_turn` or `cancelled`. */
     fun prompt(sessionId: String, text: String, images: List<Image>): CompletableFuture<String>
     fun setMode(sessionId: String, modeId: String): CompletableFuture<Unit>
@@ -32,7 +34,8 @@ interface AcpListener {
     fun onClosed(exitCode: Int?, detail: String)
 }
 
-data class AgentInfo(val loadSession: Boolean, val images: Boolean)
+/** What the agent said it can do in `initialize`; [httpMcp] is whether it takes MCP servers reached over HTTP. */
+data class AgentInfo(val loadSession: Boolean, val images: Boolean, val httpMcp: Boolean = false)
 
 data class SessionOpened(val sessionId: String, val modes: List<Choice>, val currentMode: String?)
 

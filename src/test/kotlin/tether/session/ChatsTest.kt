@@ -40,6 +40,10 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import java.io.File
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.nio.file.Files
 
 class ChatsTest : BasePlatformTestCase() {
@@ -1538,6 +1542,29 @@ class ChatsTest : BasePlatformTestCase() {
         assertEquals(1, conn.sentJson().count { it.str("method") == "session/new" })
         assertTrue(launches.isEmpty())
         assertTrue(chat.started)
+    }
+
+    fun testAnAcpChatGetsTheChatToolsOverHttpUntilItCloses() {
+        val chat = chats.open(ChatSpec.inProject(root))
+        chat.selectAgent("acp")
+        chat.start()
+        val connection = acpLaunches.single().second
+        completeAcp(connection, "initialize", """{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":true}}}""")
+        PlatformTestUtil.waitWithEventsDispatching("session/new was not sent", { connection.sentJson().any { it.str("method") == "session/new" } }, 10)
+        val server = connection.sentJson().last { it.str("method") == "session/new" }.obj("params")!!.arr("mcpServers")!!.single().jsonObject
+        val url = server.str("url")!!
+        val token = server.arr("headers")!!.single().jsonObject.str("value")!!
+        assertTrue(url.startsWith("http://127.0.0.1:"))
+        assertEquals(200, postToolsList(url, token))
+        chats.close(chat)
+        assertEquals(401, postToolsList(url, token))
+    }
+
+    private fun postToolsList(url: String, authorization: String): Int {
+        val request = HttpRequest.newBuilder(URI(url))
+            .POST(HttpRequest.BodyPublishers.ofString("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}"""))
+            .header("Content-Type", "application/json").header("Authorization", authorization).build()
+        return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString()).statusCode()
     }
 
     fun testTheNextDraftGetsTheLastSelectedAgent() {

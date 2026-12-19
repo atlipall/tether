@@ -6,6 +6,8 @@ import tether.cli.ClaudeBinary
 import tether.cli.ClaudeCommand
 import tether.cli.ClaudeProcess
 import tether.cli.CliConnection
+import tether.cli.McpEndpoint
+import tether.cli.McpServer
 import tether.cli.Launch
 import tether.cli.PermissionMode
 import tether.cli.SessionLaunch
@@ -85,6 +87,8 @@ class Chats(private val project: Project) : Disposable, ChatDirectory {
     private val tickets = TicketHub.getInstance(project)
     /** What stops [TicketHub] following each open chat, by chat id; called when the chat closes. */
     private val ticketWatches = ConcurrentHashMap<Int, () -> Unit>()
+    /** The chat tools' HTTP endpoint of each ACP chat that asked for one, by chat id; revoked when the chat closes. */
+    private val endpoints = ConcurrentHashMap<Int, McpEndpoint>()
 
     fun all(): List<Chat> = chats.toList()
 
@@ -229,7 +233,8 @@ class Chats(private val project: Project) : Disposable, ChatDirectory {
             agent = agent,
             acpSession = { command, listener ->
                 AcpSession({ JsonAcpClient(acpConnector(command, spec.cwd)) }, listener, spec.cwd,
-                    Agent.acp(command).name, { LOG.info(it) }, resumeId = spec.resumeId, mode = spec.agentMode)
+                    Agent.acp(command).name, { LOG.info(it) }, resumeId = spec.resumeId, mode = spec.agentMode,
+                    mcp = { endpoints.getOrPut(chat.id) { ChatToolServer.getInstance().register(McpServer(IDE_SERVER, ide.chatTools())) } })
             },
             onAgentSelected = { settings.lastAgent = it.id },
             commandCatalog = commandCatalog,
@@ -271,6 +276,7 @@ class Chats(private val project: Project) : Disposable, ChatDirectory {
             checkpoints.forget(chat.id)
             git.forget(chat.id)
             ticketWatches.remove(chat.id)?.invoke()
+            endpoints.remove(chat.id)?.let(ChatToolServer.getInstance()::unregister)
         }
     }
 

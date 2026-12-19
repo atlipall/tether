@@ -1,5 +1,6 @@
 package tether.acp
 
+import tether.cli.McpEndpoint
 import tether.cli.arr
 import tether.cli.long
 import tether.cli.obj
@@ -54,6 +55,24 @@ class JsonAcpClientTest {
         assertEquals(JsonObject(emptyMap()), params.obj("clientCapabilities"))
         assertEquals("2.0", lastRequest("initialize").str("jsonrpc"))
         assertEquals(AgentInfo(loadSession = true, images = true), info)
+    }
+
+    @Test fun readsWhetherTheAgentTakesHttpMcpServers() {
+        val pending = client.connect(listener)
+        reply(idOf("initialize"), """{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":true}}}""")
+        assertTrue(pending.get().httpMcp)
+    }
+
+    @Test fun sendsTheGivenHttpServerWithItsToken() {
+        connected()
+        client.newSession("/a", listOf(McpEndpoint("http://127.0.0.1:5/mcp", "tok")))
+        val server = lastRequest("session/new").obj("params")!!.arr("mcpServers")!!.single().jsonObject
+        assertEquals("http", server.str("type"))
+        assertEquals("tether", server.str("name"))
+        assertEquals("http://127.0.0.1:5/mcp", server.str("url"))
+        val header = server.arr("headers")!!.single().jsonObject
+        assertEquals("Authorization", header.str("name"))
+        assertEquals("Bearer tok", header.str("value"))
     }
 
     @Test fun anotherProtocolVersionFailsTheConnect() {

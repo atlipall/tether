@@ -3,6 +3,7 @@ package tether.acp
 import tether.cli.CliConnection
 import tether.cli.arr
 import tether.cli.bool
+import tether.cli.McpEndpoint
 import tether.cli.long
 import tether.cli.obj
 import tether.cli.parseJsonObject
@@ -79,16 +80,17 @@ class JsonAcpClient(
             AgentInfo(
                 loadSession = capabilities?.bool("loadSession") == true,
                 images = capabilities?.obj("promptCapabilities")?.bool("image") == true,
+                httpMcp = capabilities?.obj("mcpCapabilities")?.bool("http") == true,
             )
         }
 
-    override fun newSession(cwd: String): CompletableFuture<SessionOpened> =
-        request("session/new", sessionParams(null, cwd)).thenApply { result ->
+    override fun newSession(cwd: String, mcpServers: List<McpEndpoint>): CompletableFuture<SessionOpened> =
+        request("session/new", sessionParams(null, cwd, mcpServers)).thenApply { result ->
             opened(checkNotNull(result.str("sessionId")) { "The agent opened a session without an id." }, result)
         }
 
-    override fun loadSession(sessionId: String, cwd: String): CompletableFuture<SessionOpened> =
-        request("session/load", sessionParams(sessionId, cwd)).thenApply { opened(sessionId, it) }
+    override fun loadSession(sessionId: String, cwd: String, mcpServers: List<McpEndpoint>): CompletableFuture<SessionOpened> =
+        request("session/load", sessionParams(sessionId, cwd, mcpServers)).thenApply { opened(sessionId, it) }
 
     override fun prompt(sessionId: String, text: String, images: List<Image>): CompletableFuture<String> =
         request("session/prompt", buildJsonObject {
@@ -182,15 +184,23 @@ class JsonAcpClient(
     companion object {
         private val LOG = logger<JsonAcpClient>()
         const val PROTOCOL_VERSION = 1L
+        private const val MCP_SERVER_NAME = "tether"
         private const val METHOD_NOT_FOUND = -32601
         private const val INVALID_PARAMS = -32602
 
         private fun envelope(body: JsonObjectBuilder.() -> Unit): String = buildJsonObject { put("jsonrpc", "2.0"); body() }.toString()
 
-        private fun sessionParams(sessionId: String?, cwd: String) = buildJsonObject {
+        private fun sessionParams(sessionId: String?, cwd: String, mcpServers: List<McpEndpoint>) = buildJsonObject {
             sessionId?.let { put("sessionId", it) }
             put("cwd", cwd)
-            putJsonArray("mcpServers") {}
+            putJsonArray("mcpServers") {
+                for (endpoint in mcpServers) addJsonObject {
+                    put("type", "http")
+                    put("name", MCP_SERVER_NAME)
+                    put("url", endpoint.url)
+                    putJsonArray("headers") { addJsonObject { put("name", "Authorization"); put("value", "Bearer ${endpoint.token}") } }
+                }
+            }
         }
 
         private fun opened(sessionId: String, result: JsonObject): SessionOpened {

@@ -2,6 +2,7 @@ package tether.acp
 
 import tether.cli.CliConnection
 import tether.cli.ContextUsage
+import tether.cli.McpEndpoint
 import tether.image.Image
 import tether.session.Activity
 import tether.session.AgentSession
@@ -24,7 +25,8 @@ import java.util.concurrent.TimeUnit
  * One chat with an ACP agent in [cwd]. Each start makes a new client (one agent process); a restart loads the same
  * session where the agent can. A supplied [resumeId] loads its history into a fresh chat; later reconnects omit the
  * already-shown replay. [name] names the agent in notices. [mode] is the mode the session was left in, asked for again
- * whenever the session opens. Thread-safe.
+ * whenever the session opens. [mcp] is the chat tools' HTTP endpoint, offered when the agent takes HTTP MCP servers;
+ * null offers none. [canMessage] is true once a session opened with the endpoint. Thread-safe.
  */
 class AcpSession(
     private val newClient: () -> AcpClient,
@@ -34,11 +36,14 @@ class AcpSession(
     private val log: (String) -> Unit = {},
     resumeId: String? = null,
     mode: String? = null,
+    private val mcp: (() -> McpEndpoint?)? = null,
 ) : AgentSession {
     private val lock = Any()
 
     override val cwdReported: Boolean get() = true
     override val setup: SessionSetup get() = SessionSetup()
+    @Volatile private var messaging = false
+    override val canMessage: Boolean get() = messaging
 
     @Volatile override var sessionId: String? = resumeId
         private set
@@ -49,6 +54,8 @@ class AcpSession(
 
     private var client: AcpClient? = null
     private var agent: AgentInfo? = null
+    /** The MCP servers the current open offered the agent. */
+    private var offered: List<McpEndpoint> = emptyList()
     private var generation = 0
     private var seq = 0
     private var modes: List<Choice> = emptyList()
@@ -108,13 +115,15 @@ class AcpSession(
 
     private fun open(c: AcpClient, info: AgentInfo): CompletableFuture<SessionOpened> {
         agent = info
-        val previous = sessionId ?: return c.newSession(cwd)
+        val servers = if (info.httpMcp) listOfNotNull(mcp?.invoke()) else emptyList()
+        offered = servers
+        val previous = sessionId ?: return c.newSession(cwd, servers)
         if (!info.loadSession) {
             emit(ChatItem.Notice(nextId("notice"), "$name can't reopen its sessions; this is a new session.", isError = false))
-            return c.newSession(cwd)
+            return c.newSession(cwd, servers)
         }
         loading = true
-        return c.loadSession(previous, cwd)
+        return c.loadSession(previous, cwd, servers)
     }
 
     /**
@@ -140,6 +149,7 @@ class AcpSession(
         modes = opened.modes
         modeId = opened.currentMode
         openedOnce = true
+        messaging = offered.isNotEmpty()
         listener.onModes(modes)
         notifyState()
         if (reloaded) emit(ChatItem.Notice(nextId("notice"), "Reconnected to the session.", isError = false))

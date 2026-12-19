@@ -67,6 +67,12 @@ interface AgentSession {
     /** Stops the running turn; queued messages are dropped (see [ChatListener.onDropped]). */
     fun interrupt()
 
+    /** Whether [pause] is offered: it stops the turn but keeps the queue. */
+    val pausable: Boolean get() = false
+
+    /** Stops the running turn but keeps the queue for the next message (see [ChatListener.onPaused]); ignored when not [pausable]. */
+    fun pause() {}
+
     /**
      * Turns Remote Control on or off (see [RemoteControl]); the outcome comes to [ChatListener.onRemoteControl]. Turning
      * it on before the agent is ready waits until it is. Ignored by agents without it, while no process runs, and while

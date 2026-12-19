@@ -26,6 +26,8 @@
   const activityLabel = document.getElementById('activity-label');
   const activitySecs = document.getElementById('activity-secs');
   const activityStop = document.getElementById('activity-stop');
+  const activityPause = document.getElementById('activity-pause');
+  const activityResume = document.getElementById('activity-resume');
   const newlineHint = document.getElementById('hint-newline');
   const restartBtn = document.getElementById('restart');
   const statusEl = document.getElementById('status');
@@ -223,6 +225,7 @@
         case 'modes': setModes(msg.modes); break;
         case 'agent': setAgent(msg); break;
         case 'activity': setActivity(msg); break;
+        case 'pause': setPause(msg); break;
         case 'resolved': answer(msg.reqId, msg.paths); break;
         case 'copied': answer(msg.reqId, msg.ok); break;
         case 'images': answer(msg.reqId, msg.images || {}); break;
@@ -1605,16 +1608,37 @@
     if (activityTimer !== null) { clearInterval(activityTimer); activityTimer = null; }
   }
 
+  /** Whether the agent offers Pause, and whether the chat is paused now, as the IDE last said (see [setPause]). */
+  let pausable = false;
+  let paused = false;
+
+  /** The IDE's `pause` message: shows Pause beside Stop while a turn runs, and Paused with Resume once it has stopped. */
+  function setPause(msg) {
+    pausable = msg.pausable === true;
+    paused = msg.paused === true;
+    activityPause.hidden = !pausable;
+    if (activityPhase === null) showIdleStrip();
+  }
+
+  /** With no turn running, the strip says the chat is paused and offers Resume; otherwise it is hidden. */
+  function showIdleStrip() {
+    stopActivityTimer();
+    activityLabel.textContent = 'Paused';
+    activityDots.hidden = activitySecs.hidden = activityPause.hidden = activityStop.hidden = true;
+    activityResume.hidden = false;
+    activityEl.hidden = !paused;
+  }
+
   /**
-   * Shows the phase from the IDE, or hides the strip without one; a changed label restarts the clock. Background work
-   * alone has no phase: it shows in the task rows above the strip (see [setProcesses] and [renderAgent]).
+   * Shows the phase from the IDE, or without one the paused strip (see [showIdleStrip]); a changed label restarts the
+   * clock. Background work alone has no phase: it shows in the task rows above the strip (see [setProcesses] and
+   * [renderAgent]).
    */
   function setActivity(msg) {
     const phase = typeof msg.phase === 'string' && Object.prototype.hasOwnProperty.call(PHASE_LABEL, msg.phase) ? msg.phase : null;
     if (!phase) {
       activityPhase = activityLabelText = null;
-      stopActivityTimer();
-      activityEl.hidden = true;
+      showIdleStrip();
       return;
     }
     const label = PHASE_LABEL[phase](msg);
@@ -1625,6 +1649,9 @@
     const waiting = phase === 'waiting';
     activityDots.hidden = waiting;
     activitySecs.hidden = waiting;
+    activityPause.hidden = !pausable;
+    activityStop.hidden = false;
+    activityResume.hidden = true;
     activityEl.hidden = false;
     stopActivityTimer();
     if (!waiting) {
@@ -1943,6 +1970,8 @@
     newlineHint.textContent = keyName('Shift+Enter') + ' for a new line';
     sendBtn.title = 'Send (' + keyName('Enter') + ')';
     activityStop.title = 'Stop ' + agentName + ' (' + keyName('Esc') + ')';
+    activityPause.title = 'Stop ' + agentName + ' for now and keep the queued messages; Resume carries on';
+    activityResume.title = 'Ask ' + agentName + ' to carry on where it was paused';
   }
 
   /** "High" for "high": how an effort level reads on the composer's model chip and in the picker. */
@@ -2195,6 +2224,8 @@
   fitInput();
   sendBtn.addEventListener('click', submit);
   activityStop.addEventListener('click', () => send({ type: 'interrupt' }));
+  activityPause.addEventListener('click', () => send({ type: 'pause' }));
+  activityResume.addEventListener('click', () => send({ type: 'resume' }));
   restartBtn.addEventListener('click', () => send({ type: 'restart' }));
   document.getElementById('show-changes').addEventListener('click', () => send({ type: 'showChanges' }));
   openPrBtn.addEventListener('click', () => { if (!openPrBtn.hidden) send({ type: 'openUrl', url: openPrBtn.dataset.url }); });

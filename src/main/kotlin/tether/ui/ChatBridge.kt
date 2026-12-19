@@ -241,6 +241,8 @@ class ChatBridge(
             "setModel" -> msg.str("model")?.takeIf { it.isNotBlank() }?.let(chat::setModel)
             "setEffort" -> msg.str("effort")?.takeIf { it.isNotBlank() }?.let(chat::setEffort)
             "interrupt" -> chat.interrupt()
+            "pause" -> chat.pause()
+            "resume" -> chat.resume()
             "remoteControl" -> msg.bool("on")?.let(chat::setRemoteControl)
             "stopTask" -> msg.str("id")?.takeIf(TASK_ID::matches)?.let(session::stopTask)
             "queueSendNow" -> msg.str("id")?.let(session::sendNow)
@@ -642,6 +644,13 @@ class ChatBridge(
     override fun processes(processes: List<BackgroundProcess>) = post(processesMessage(processes))
 
     override fun remoteControl(state: RemoteControl) = post(remoteControlMessage(state))
+
+    /** `{type:"pause", pausable, paused}`: whether the activity strip offers Pause, and whether the chat shows Resume. */
+    override fun pause(pausable: Boolean, paused: Boolean) = post(buildJsonObject {
+        put("type", "pause")
+        put("pausable", pausable)
+        put("paused", paused)
+    }.toString())
 
     override fun queue(messages: List<QueuedMessage>) = post(buildJsonObject {
         put("type", "queue")

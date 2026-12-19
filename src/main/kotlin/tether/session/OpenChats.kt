@@ -33,12 +33,14 @@ class OpenChats(private val project: Project) : PersistentStateComponent<OpenCha
         var title by string()
         var unsentText by string()
         var branch by string()
+        var paused by property(false)
     }
 
     /**
      * A saved chat's provider and setup. An ACP chat's name is kept here because its transcript belongs to the agent,
      * and so is its [agentMode], an id only that agent knows; a Claude chat's mode is in [setup]. [unsentText] is the
-     * text its message box held, not sent yet, and [branch] the branch it worked on ([Chat.homeBranch]).
+     * text its message box held, not sent yet, [branch] the branch it worked on ([Chat.homeBranch]), and [paused] whether
+ * it was left paused ([Chat.paused]).
      */
     data class Saved(
         val sessionId: String,
@@ -49,6 +51,7 @@ class OpenChats(private val project: Project) : PersistentStateComponent<OpenCha
         val agentMode: String? = null,
         val unsentText: String? = null,
         val branch: String? = null,
+        val paused: Boolean = false,
     )
 
     class State : BaseState() {
@@ -74,7 +77,7 @@ class OpenChats(private val project: Project) : PersistentStateComponent<OpenCha
         val id = e.sessionId ?: return@mapNotNull null
         val cwd = e.cwd ?: return@mapNotNull null
         val agentId = e.agentId ?: Agent.CLAUDE.id
-        if (Agent.isNative(agentId)) Saved(id, cwd, SessionSetup(PermissionMode.fromCli(e.mode), e.model, e.effort), agentId, e.title, unsentText = e.unsentText, branch = e.branch)
+        if (Agent.isNative(agentId)) Saved(id, cwd, SessionSetup(PermissionMode.fromCli(e.mode), e.model, e.effort), agentId, e.title, unsentText = e.unsentText, branch = e.branch, paused = e.paused)
         else Saved(id, cwd, agentId = agentId, title = e.title, agentMode = e.mode, unsentText = e.unsentText, branch = e.branch)
     }
 
@@ -94,7 +97,7 @@ class OpenChats(private val project: Project) : PersistentStateComponent<OpenCha
         tracking = false
     }
 
-    /** Copies the open chats that have a session (a chat gets one with its first message) into the state, unsent text and branch included. */
+    /** Copies the open chats that have a session (a chat gets one with its first message) into the state, unsent text, branch and pause included. */
     @Synchronized private fun remember() {
         if (!tracking || closing) return
         val open = project.serviceIfCreated<Chats>()?.all().orEmpty()
@@ -111,6 +114,7 @@ class OpenChats(private val project: Project) : PersistentStateComponent<OpenCha
                     title = chat.customTitle.takeUnless { chat.agent.native }
                     unsentText = chat.unsentText.takeIf { it.isNotBlank() }
                     branch = chat.homeBranch
+                    paused = chat.paused
                 }
             }
             .distinctBy { it.agentId to it.sessionId }

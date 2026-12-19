@@ -4,6 +4,7 @@ import tether.cli.PermissionMode
 import tether.git.WorktreeBranches
 import tether.git.canonicalPath
 import tether.git.currentBranch
+import tether.git.linkedWorktreeRoot
 
 /**
  * How a chat starts. [cwd] is the launch directory. For a new worktree it is the project and [worktree]
@@ -91,8 +92,23 @@ object ChatNames {
      * [WorktreeBranches.displayName] shows it); others keep [ChatSpec.label].
      */
     fun branchLabel(spec: ChatSpec, branch: (String) -> String? = ::currentBranch): String =
-        if (spec.label == ChatSpec.MAIN && spec.worktree == null) branch(spec.cwd)?.let(WorktreeBranches::displayName) ?: ChatSpec.MAIN
+        if (spec.label == ChatSpec.MAIN && spec.worktree == null) checkoutName(spec.cwd, projectDir = spec.cwd, branch) ?: ChatSpec.MAIN
         else spec.label
+
+    /**
+     * What to call a chat working in [dir]: the worktree's folder name when [dir] is in a linked worktree other than
+     * [projectDir], otherwise its checked-out branch as [WorktreeBranches.displayName] shows it. Null when HEAD is
+     * detached outside a worktree, or outside a repository.
+     */
+    fun checkoutName(
+        dir: String,
+        projectDir: String,
+        branch: (String) -> String? = ::currentBranch,
+        worktreeRoot: (String) -> String? = ::linkedWorktreeRoot,
+    ): String? {
+        val worktree = worktreeRoot(dir)?.takeUnless { isProjectFolder(it, projectDir) }
+        return worktree?.let(::lastSegment) ?: branch(dir)?.let(WorktreeBranches::displayName)
+    }
 
     fun lastSegment(path: String): String = path.trimEnd('/').substringAfterLast('/')
 }

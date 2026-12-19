@@ -43,6 +43,19 @@ class ChatNamesTest {
         assertEquals("wt-3", ChatNames.branchLabel(ChatSpec.existingWorktree("/p/.claude/worktrees/wt-3")) { "worktree-wt-3" })
     }
 
+    @Test fun aChatInAWorktreeIsNamedAfterTheWorktreeWhateverItsBranch() {
+        val worktree = { dir: String -> if (dir.startsWith("/wt/login")) "/wt/login" else null }
+        assertEquals("login", ChatNames.checkoutName("/wt/login/src", "/p", { "feature-x" }, worktree))
+        assertEquals("login", ChatNames.checkoutName("/wt/login", "/p", { null }, worktree))
+        assertEquals("feature-x", ChatNames.checkoutName("/p", "/p", { "feature-x" }, worktree))
+        assertEquals("wt-4", ChatNames.checkoutName("/p", "/p", { "worktree-wt-4" }, worktree))
+        assertEquals(null, ChatNames.checkoutName("/p", "/p", { null }, worktree))
+    }
+
+    @Test fun aProjectOpenedFromAWorktreeIsStillNamedAfterItsBranch() {
+        assertEquals("feature-x", ChatNames.checkoutName("/wt/login", "/wt/login/", { "feature-x" }, { "/wt/login" }))
+    }
+
     @Test fun specs() {
         assertEquals(ChatSpec("main", "/p"), ChatSpec.inProject("/p"))
         assertEquals(ChatSpec("wt-2", "/p", worktree = "wt-2"), ChatSpec.newWorktree("/p", "wt-2"))

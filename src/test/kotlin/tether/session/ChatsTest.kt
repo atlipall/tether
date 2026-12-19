@@ -1179,6 +1179,34 @@ class ChatsTest : BasePlatformTestCase() {
         assertEquals("wt-9 2", chat.title)
     }
 
+    fun testAChatInAWorktreeKeepsTheWorktreesNameWhenItSwitchesBranch() {
+        val repo = gitRepo() ?: return
+        val wt = File(repo.parentFile, repo.name + "-login")
+        git(repo, "worktree", "add", "-q", "-b", "worktree-login", wt.path)
+        val chat = chats.open(ChatSpec.existingWorktree(wt.path))
+        assertEquals(wt.name, chat.title)
+        var changes = 0
+        chat.onTitleChanged = { changes++ }
+        chat.send("branch off")
+        awaitMessages(connections.single(), 1)
+        git(wt, "checkout", "-q", "-b", "login-fix")
+        connections.single().emit(Fx.result())
+        assertEquals(wt.name, chat.title)
+        assertEquals(0, changes)
+    }
+
+    fun testAProjectChatThatMovesIntoAWorktreeTakesTheWorktreesName() {
+        val repo = gitRepo() ?: return
+        val wt = File(repo.parentFile, repo.name + "-login")
+        git(repo, "worktree", "add", "-q", "-b", "feature-login", wt.path)
+        val chat = chats.open(ChatSpec.inProject(repo.path))
+        assertEquals("main", chat.title)
+        chat.send("work in the worktree")
+        awaitMessages(connections.single(), 1)
+        connections.single().emit(Fx.init(cwd = wt.path))
+        assertEquals(wt.name, chat.title)
+    }
+
     private val calc = "function total(a) {\n  return a<caret> + 1;\n}\n"
     private val inTotal = "[IDE] The user is looking at calc.js, caret at line 2:11, inside function `total` (lines 1–3).\n\n"
     private val locationOnly = "[IDE] The user is looking at calc.js, caret at line 2:11.\n\n"

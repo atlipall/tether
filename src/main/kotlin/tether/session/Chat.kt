@@ -14,7 +14,6 @@ import tether.git.PullRequest
 import tether.power.AwakeNeed
 import tether.git.PullRequestLookup
 import tether.git.WorkingTrees
-import tether.git.WorktreeBranches
 import tether.messaging.ChatMessages
 import tether.messaging.ChatRef
 import tether.git.currentBranch
@@ -184,12 +183,14 @@ class Chat(
     private val commandCatalog: CommandCatalog = CommandCatalog(),
     /** The model and effort Claude runs by default, shown by a Claude draft before its process starts and reports. */
     private val modelCatalog: ModelCatalog = ModelCatalog(),
-    /** The name shown until the user gives one (`main`, `main 2`, a worktree name); follows later branch moves, see [followBranch]. */
+    /** The name shown until the user gives one (`main`, `main 2`, a worktree name); follows later moves, see [followCheckout]. */
     defaultName: String = spec.label,
     /** Stores a name the user gave in the session's transcript (blank: none), marked archived or not. Called off the EDT. */
     private val saveTitle: ((cwd: String, sessionId: String, title: String, archived: Boolean) -> Unit)? = null,
-    /** The default name for a chat moved to a branch shown as the given name, numbered past the other chats' names. */
-    private val nameForBranch: (String) -> String = { it },
+    /** The default name for a chat whose checkout is now called the given name, numbered past the other chats' names. */
+    private val numberedName: (String) -> String = { it },
+    /** What to call a chat working in a folder ([ChatNames.checkoutName]): a worktree's name, else its branch; null keeps the name. */
+    private val checkoutName: (String) -> String? = { null },
     /** The pull request for a folder and branch, looked up through [background] (blocks); null looks none up. */
     private val findPullRequest: ((dir: String, branch: String) -> PullRequestLookup)? = null,
     /**
@@ -288,7 +289,7 @@ class Chat(
 
     /**
      * Called when [title] changes: on the EDT when the user renames the chat, and with the session lock held, on
-     * whichever thread reported the session's state, when it follows a branch move ([followBranch]).
+     * whichever thread reported the session's state, when it follows the checkout ([followCheckout]).
      */
     @Volatile var onTitleChanged: (() -> Unit)? = null
 
@@ -513,7 +514,7 @@ class Chat(
                 knownCwd = now
                 onCwdChanged?.invoke()
             }
-            val branchMoved = followBranch()
+            val branchMoved = followCheckout()
             if (turnEnded || branchMoved && currentBranch(cwd) != pullRequestBranch) refreshPullRequest()
         }
     }
@@ -598,36 +599,47 @@ class Chat(
 
     val title: String get() = customTitle ?: defaultName
 
-    /** The name shown while the user has given none; starts as the constructor's and follows branch moves ([followBranch]). */
+    /** The name shown while the user has given none; starts as the constructor's and follows the checkout ([followCheckout]). */
     @Volatile private var defaultName: String = defaultName
 
     /**
      * The branch [cwd] was last seen on; null while unknown (detached, or a new worktree whose folder system/init has
-     * not yet reported). A branch first seen after null counts as a move, so a new worktree's `worktree-<name>` branch
-     * names it `<name>`.
+     * not yet reported). A branch first seen after null counts as a move.
      */
     @Volatile private var knownBranch: String? = if (cwdIsGuess) null else currentBranch(cwd)
+
+    /** What [cwd]'s checkout was last called ([checkoutName]); null while unknown, so the first name seen counts as a move. */
+    @Volatile private var knownCheckoutName: String? = if (cwdIsGuess) null else checkoutName(cwd)
 
     /** True while [cwd] is a new worktree's predicted folder, whose lookups would find the project's checkout instead. */
     private val cwdIsGuess: Boolean get() = predictedCwd != null && !session.cwdReported
 
     /**
-     * Names the chat after the branch its checkout is on now, when that differs from the one last seen: a branch
-     * created or switched to, or the branch of a folder the chat moved to. The default name changes even when the user
-     * named the chat, so clearing that name shows the current branch; only an unnamed chat's [title] changes.
-     * Detached HEAD keeps the name. Checked only when this chat's session changes state, so an idle chat on the same
+     * Names the chat after its checkout when what that is called changed: a worktree's folder name while the chat works
+     * in a linked worktree, whatever branch it is on there, otherwise the branch it created or switched to. So a chat
+     * that moves into a worktree takes the worktree's name. The default name changes even when the user named the
+     * chat, so clearing that name shows the current one; only an unnamed chat's [title] changes. Detached HEAD outside
+     * a worktree keeps the name. Checked only when this chat's session changes state, so an idle chat on the same
      * checkout catches up with its next turn. Session lock held. Returns whether the branch moved.
      */
-    private fun followBranch(): Boolean {
+    private fun followCheckout(): Boolean {
         if (cwdIsGuess) return false
-        val branch = currentBranch(cwd) ?: return false
-        if (branch == knownBranch) return false
-        knownBranch = branch
-        val name = nameForBranch(WorktreeBranches.displayName(branch))
-        if (name == defaultName) return true
+        val branch = currentBranch(cwd)
+        val branchMoved = branch != null && branch != knownBranch
+        if (branchMoved) knownBranch = branch
+        val name = checkoutName(cwd)
+        if (name != null && name != knownCheckoutName) {
+            knownCheckoutName = name
+            renameDefault(numberedName(name))
+        }
+        return branchMoved
+    }
+
+    /** Makes [name] the default name, telling [onTitleChanged] when that changes the [title]. */
+    private fun renameDefault(name: String) {
+        if (name == defaultName) return
         defaultName = name
         if (customTitle == null) onTitleChanged?.invoke()
-        return true
     }
 
     /** Renames the chat; a blank [name] restores the default. The name is saved with the session, now or once it has an id. EDT. */
@@ -758,7 +770,7 @@ class Chat(
      * Looks up the pull request for [branch], [cwd]'s branch, in the background and shows it when it changed; a failed
      * lookup keeps what is shown and is tried again later ([lookUpPullRequest]). Outside a branch (detached, not a
      * repository) there is none to look up. Called when the chat opens, when a turn ends (Claude may have opened one) and when the branch changes, whether seen by the
-     * session ([followBranch]) or by the [BranchGuard][tether.ide.BranchGuard] ([observeBranch]). Any thread; returns
+     * session ([followCheckout]) or by the [BranchGuard][tether.ide.BranchGuard] ([observeBranch]). Any thread; returns
      * at once.
      */
     fun refreshPullRequest(branch: String? = currentBranch(cwd)) {

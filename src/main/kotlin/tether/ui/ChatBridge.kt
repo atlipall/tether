@@ -625,11 +625,12 @@ class ChatBridge(
         put("modes", JsonArray(modes.map { it.toJson() }))
     }.toString())
 
-    override fun agent(agents: List<Agent>, selected: Agent, locked: Boolean) = post(buildJsonObject {
+    override fun agent(agents: List<Agent>, selected: Agent, locked: Boolean, canMessage: Boolean) = post(buildJsonObject {
         put("type", "agent")
         put("agents", JsonArray(agents.map { Choice(it.id, it.name).toJson() }))
         put("selected", selected.id)
         put("locked", locked)
+        put("canMessage", canMessage)
     }.toString())
 
     override fun activity(activity: Activity?) = post(activityMessage(activity))

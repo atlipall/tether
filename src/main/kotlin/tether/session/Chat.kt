@@ -40,8 +40,11 @@ interface SessionView {
     /** The modes the agent offers; empty hides the selector. */
     fun modes(modes: List<Choice>) {}
 
-    /** The agents the chat offers and the selected one; [locked] once it has started. */
-    fun agent(agents: List<Agent>, selected: Agent, locked: Boolean) {}
+    /**
+     * The agents the chat offers and the selected one; [locked] once it has started. [canMessage] is false when the
+     * selected agent can be messaged by other chats but cannot message them.
+     */
+    fun agent(agents: List<Agent>, selected: Agent, locked: Boolean, canMessage: Boolean = true) {}
     fun insert(text: String)
 
     /** What the IDE window shows for this chat (`IDE: <checkout>`); empty hides it. */
@@ -492,6 +495,7 @@ class Chat(
             inTurn = running
             saveTitleIfReady()
             view?.state(state, session.modeId)
+            if (!agent.native && session.canMessage != shownCanMessage) view?.let { showAgent(it) }
             val now = cwd
             if (now != knownCwd) {
                 knownCwd = now
@@ -668,8 +672,12 @@ class Chat(
         return true
     }
 
+    /** The `canMessage` the view was last told, so a change is shown once the session knows it. */
+    @Volatile private var shownCanMessage = true
+
     private fun showAgent(view: SessionView) {
-        view.agent(agents, agent, started)
+        shownCanMessage = session.canMessage
+        view.agent(agents, agent, started, shownCanMessage)
         view.modes(modes)
         view.state(session.state, session.modeId)
         commands.ifEmpty { commandCatalog.commandsOf(agent) }.takeIf { it.isNotEmpty() }?.let(view::commands)

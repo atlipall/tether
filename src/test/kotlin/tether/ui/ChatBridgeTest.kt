@@ -325,6 +325,11 @@ class ChatBridgeTest : BasePlatformTestCase() {
 
     private fun lastAgent() = posted.last { it.str("type") == "agent" }
 
+    fun testTheAgentPostSaysWhetherTheChatCanMessageOthers() {
+        bridge.handle("""{"type":"ready"}""")
+        assertEquals(true, lastAgent().bool("canMessage"))
+    }
+
     fun testADraftShowsItsAgentsAndClaudesModesButNoSession() {
         bridge.handle("""{"type":"ready"}""")
         val agent = lastAgent()

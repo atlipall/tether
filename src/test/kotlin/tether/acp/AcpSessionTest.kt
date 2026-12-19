@@ -4,6 +4,8 @@ import tether.cli.CliConnection
 import tether.cli.McpEndpoint
 import tether.image.Image
 import tether.image.ImageType
+import tether.messaging.ChatMessages
+import tether.messaging.ChatRef
 import tether.session.Activity
 import tether.session.ChatItem
 import tether.session.Choice
@@ -451,6 +453,19 @@ class AcpSessionTest {
         assertEquals(listOf("new question"), listener.liveItems.filterIsInstance<ChatItem.UserText>().map { it.text })
         assertEquals("new question", client.prompts.single().args[1])
         assertEquals(listOf("old question"), listener.historyItems.filterIsInstance<ChatItem.UserText>().map { it.text })
+    }
+
+    @Test fun aReplayedMessageFromAnotherChatKeepsItsSenderAfterALeadingNote() {
+        session(resumeId = "saved")
+        client.connected.complete(AgentInfo(loadSession = true, images = true))
+        val header = ChatMessages.compose(ChatRef("c3", "Payments"), 1, "rerun please")
+        client.update(AcpUpdate.UserText("u1", "[IDE] The user edited a file.\n\n" + header.substring(0, 20)))
+        client.update(AcpUpdate.UserText("u1", header.substring(20)))
+        client.opens.single().result.complete(SessionOpened("saved", FakeAcpClient.MODES, "default"))
+
+        val replayed = listener.historyItems.filterIsInstance<ChatItem.UserText>().last()
+        assertEquals(ChatRef("c3", "Payments"), replayed.from)
+        assertEquals(header, replayed.text)
     }
 
     @Test fun firstRestoredLoadShowsHistoryButReconnectDoesNotRepeatIt() {

@@ -1,6 +1,7 @@
 package tether.session
 
 import tether.context.AttachedFiles
+import tether.context.IdeNotes
 import tether.cli.CliPrompts
 import tether.cli.SlashCommands
 import tether.cli.bool
@@ -227,7 +228,7 @@ class SessionStore(private val claudeHome: File) {
         val text = textOf(content)
         if (text != null && (CliPrompts.isFromCli(text) || text.startsWith("[Request interrupted"))) return null
         val attached = ArrayList<String>()
-        val typed = text?.let { stripIdeNotes(it, attached) }
+        val typed = text?.let { IdeNotes.strip(it, attached) }
         val images = (content as? JsonArray).orEmpty().count { (it as? JsonObject)?.str("type") == "image" }
         val marks = List(images) { IMAGE_MARK }.joinToString(" ").ifEmpty { null }
         val shown = listOfNotNull(marks, typed).joinToString("\n")
@@ -290,19 +291,6 @@ class SessionStore(private val claudeHome: File) {
             return ChatItem.AssistantText(id, text, false, commandOutput = true)
         }
         return SlashCommands.typed(content)?.let { ChatItem.UserText(id, it) }
-    }
-
-    /**
-     * Drops every leading "[IDE] " note (a message can carry an edit, a context and an attached-files note), adding the
-     * paths an [AttachedFiles] note names to [attached]; null when only notes remain.
-     */
-    private fun stripIdeNotes(text: String, attached: MutableList<String>): String? {
-        var rest = text
-        while (rest.startsWith("[IDE] ")) {
-            AttachedFiles.paths(rest)?.let(attached::addAll)
-            rest = rest.substringAfter("\n\n", "")
-        }
-        return rest.takeIf { it.isNotBlank() }
     }
 
 

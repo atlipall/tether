@@ -3,6 +3,7 @@ package tether.acp
 import tether.cli.CliConnection
 import tether.cli.ContextUsage
 import tether.cli.McpEndpoint
+import tether.context.IdeNotes
 import tether.image.Image
 import tether.session.Activity
 import tether.session.AgentSession
@@ -298,7 +299,7 @@ class AcpSession(
                 val next = (current ?: ChatItem.UserText(nextId("user"), "")).let { it.copy(text = it.text + update.text) }
                 replayedUser = next
                 replayedUserMessage = update.messageId
-                emit(next)
+                emit(next.copy(text = IdeNotes.strip(next.text) ?: ""))
             }
             is AcpUpdate.AgentText -> {
                 val current = streaming?.takeIf { streamingMessage == update.messageId }

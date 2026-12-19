@@ -41,4 +41,23 @@ class BranchTest {
             assertEquals("worktree-wt", currentBranch(wt.path))
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun aLinkedWorktreeIsKnownByItsGitFileButASubmoduleIsNot() {
+        val root = tempDir()
+        try {
+            val repo = File(root, "repo").apply { mkdirs() }
+            File(repo, ".git/worktrees/wt").mkdirs()
+            File(repo, ".git/modules/lib").mkdirs()
+            val wt = File(root, "wt").apply { mkdirs() }
+            File(wt, ".git").writeText("gitdir: ../repo/.git/worktrees/wt\n")
+            val lib = File(repo, "lib").apply { mkdirs() }
+            File(lib, ".git").writeText("gitdir: ../.git/modules/lib\n")
+            val sub = File(wt, "src").apply { mkdirs() }
+            assertEquals(wt.path, linkedWorktreeRoot(wt.path))
+            assertEquals(wt.path, linkedWorktreeRoot(sub.path))
+            assertEquals(null, linkedWorktreeRoot(repo.path))
+            assertEquals(null, linkedWorktreeRoot(lib.path))
+            assertEquals(null, linkedWorktreeRoot(tempDir().path))
+        } finally { root.deleteRecursively() }
+    }
 }

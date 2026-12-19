@@ -233,7 +233,8 @@ class Chats(private val project: Project) : Disposable, ChatDirectory {
             background = { AppExecutorUtil.getAppExecutorService().execute(it) },
             defaultName = nameAmongOthers(ChatNames.branchLabel(spec)),
             saveTitle = ::saveTitle,
-            nameForBranch = { name -> nameAmongOthers(name, chat) },
+            numberedName = { name -> nameAmongOthers(name, chat) },
+            checkoutName = { dir -> ChatNames.checkoutName(dir, projectDir) },
             agents = agents,
             agent = agent,
             acpSession = { command, listener ->

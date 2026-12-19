@@ -1463,7 +1463,7 @@
     agentPicker.button.disabled = !!msg.locked || agents.length < 2;
     setChoices(agentPicker, agents, agent);
     agentPicker.button.title = msg.locked ? 'This chat runs ' + agentName + '. Start a new chat for another agent.' : 'Agent for this chat';
-    if (msg.canMessage === false) agentPicker.button.title = 'Can be messaged by other chats, but can\u2019t message them';
+    if (msg.canMessage === false) agentPicker.button.title += '. Can be messaged by other chats, but can\u2019t message them';
     if (changed) { mode = ''; setModes([]); clearModel(); setCommands([]); remoteState = 'off'; remoteBtn.hidden = true; }
     showSkillsButton();
     placeholder = 'Message ' + agentName;

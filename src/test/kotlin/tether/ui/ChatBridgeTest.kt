@@ -330,6 +330,38 @@ class ChatBridgeTest : BasePlatformTestCase() {
         assertEquals(true, lastAgent().bool("canMessage"))
     }
 
+    private fun openAcpChat(initializeResult: String, offersHttp: Boolean) {
+        bridge.handle("""{"type":"ready"}""")
+        bridge.handle("""{"type":"setAgent","agent":"acp"}""")
+        bridge.handle("""{"type":"send","text":"hello"}""")
+        val conn = acp.single().second
+        PlatformTestUtil.waitWithEventsDispatching("initialize was not sent", { conn.sent.isNotEmpty() }, 10)
+        fun reply(method: String, result: String) {
+            val id = conn.sentJson().last { it.str("method") == method }["id"]
+            conn.emit("""{"jsonrpc":"2.0","id":$id,"result":$result}""")
+        }
+        reply("initialize", initializeResult)
+        reply("session/new", """{"sessionId":"s1"}""")
+        PlatformTestUtil.waitWithEventsDispatching("session did not open", { chat.session.sessionId == "s1" && chat.session.canMessage == offersHttp }, 10)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+    }
+
+    fun testASelectedAcpDraftDoesNotClaimItCannotMessage() {
+        bridge.handle("""{"type":"ready"}""")
+        bridge.handle("""{"type":"setAgent","agent":"acp"}""")
+        assertEquals(true, lastAgent().bool("canMessage"))
+    }
+
+    fun testAnAcpChatWithoutHttpMcpIsToldItCannotMessage() {
+        openAcpChat("""{"protocolVersion":1,"agentCapabilities":{}}""", offersHttp = false)
+        assertEquals(false, lastAgent().bool("canMessage"))
+    }
+
+    fun testAnAcpChatWithHttpMcpStaysAbleToMessage() {
+        openAcpChat("""{"protocolVersion":1,"agentCapabilities":{"mcpCapabilities":{"http":true}}}""", offersHttp = true)
+        assertEquals(true, lastAgent().bool("canMessage"))
+    }
+
     fun testADraftShowsItsAgentsAndClaudesModesButNoSession() {
         bridge.handle("""{"type":"ready"}""")
         val agent = lastAgent()

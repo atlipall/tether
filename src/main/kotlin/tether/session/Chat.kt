@@ -495,7 +495,7 @@ class Chat(
             inTurn = running
             saveTitleIfReady()
             view?.state(state, session.modeId)
-            if (!agent.native && session.canMessage != shownCanMessage) view?.let { showAgent(it) }
+            if (!this@Chat.agent.native && canMessageNow() != shownCanMessage) view?.let { showAgent(it) }
             val now = cwd
             if (now != knownCwd) {
                 knownCwd = now
@@ -511,6 +511,12 @@ class Chat(
      * turn's end. Changed with the session lock held.
      */
     private var inTurn = false
+
+    /** The `canMessage` the view was last told, so a change is shown once the session knows it. */
+    @Volatile private var shownCanMessage = true
+
+    /** Whether the chat can message others; true while a draft, since the session only knows once it has opened. */
+    private fun canMessageNow() = !started || session.canMessage
 
     /** When the session last became idle; null while it is not. Read when a message goes out, see [Checkpoints.mark]. */
     @Volatile private var idleSince: Long? = null
@@ -654,7 +660,7 @@ class Chat(
         unsubscribeModels()
         knownCwd = cwd
         session.start()
-        view?.agent(agents, agent, true)
+        view?.let(::showAgent)
     }
 
     /** Runs [id] instead in this draft; false once started or when it is not offered. Starts no process. EDT. */
@@ -672,11 +678,8 @@ class Chat(
         return true
     }
 
-    /** The `canMessage` the view was last told, so a change is shown once the session knows it. */
-    @Volatile private var shownCanMessage = true
-
     private fun showAgent(view: SessionView) {
-        shownCanMessage = session.canMessage
+        shownCanMessage = canMessageNow()
         view.agent(agents, agent, started, shownCanMessage)
         view.modes(modes)
         view.state(session.state, session.modeId)

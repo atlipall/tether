@@ -24,6 +24,9 @@ interface McpTool {
     fun call(args: JsonObject): ToolOutput
 }
 
+/** Where an agent reaches an MCP server over HTTP: [url], with `Authorization: Bearer [token]` on every request. */
+data class McpEndpoint(val url: String, val token: String)
+
 /**
  * The JSON-RPC side of an in-process ("sdk") MCP server: the CLI forwards Claude's MCP traffic to it in `mcp_message`
  * control requests (see [CliEvent.McpMessage]) and expects the JSON-RPC reply in the control response.

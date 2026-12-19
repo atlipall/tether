@@ -1258,4 +1258,32 @@ class ChatBridgeTest : BasePlatformTestCase() {
         bridge.handle("""{"type":"permission","requestId":"q1","decision":"allowSession"}""")
         assertTrue(responses().isEmpty())
     }
+
+    fun testHeldMessagesArePostedAndCanBeSentOrDiscarded() {
+        chat.start()
+        val other = chats.open(ChatSpec.inProject(root)).also { it.start() }
+        bridge.handle("""{"type":"ready"}""")
+        chat.hold(other.ref, "go on")
+        val held = posted.last { it.str("type") == "held" }.arr("items")!!.single().jsonObject
+        assertEquals("go on", held.str("text"))
+        assertEquals(other.ref.id, held.obj("to")!!.str("id"))
+        bridge.handle("""{"type":"heldSend","id":"${held.str("id")}"}""")
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertTrue(chat.held.isEmpty())
+        assertTrue(connections[1].userMessages().single().contains("go on"))
+        chat.hold(other.ref, "drop me")
+        bridge.handle("""{"type":"heldDiscard","id":"${chat.held.single().id}"}""")
+        assertTrue(chat.held.isEmpty())
+        assertTrue(posted.last { it.str("type") == "held" }.arr("items")!!.isEmpty())
+    }
+
+    fun testAReceivedMessagePostsItsSenderAndBody() {
+        chat.start()
+        bridge.handle("""{"type":"ready"}""")
+        chat.receive(tether.messaging.ChatRef("c9", "Payments"), "rerun", 1)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        val item = posted.last { it.str("type") == "item" }.obj("item")!!
+        assertEquals("Payments", item.obj("from")!!.str("name"))
+        assertTrue(item.str("text")!!.endsWith("rerun"))
+    }
 }

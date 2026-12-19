@@ -284,4 +284,11 @@ class WebAssetsTest {
         assertTrue(page.contains("case 'dropTarget': showDropTarget(msg.active === true); break;"))
         assertTrue(page.contains("#input-box.drop-target {"))
     }
+
+    @Test fun thePageHasTheHeldMessageBannerAndItsActions() {
+        val page = WebAssets.page()
+        assertTrue(page.contains("<section id=\"held-bar\""))
+        assertTrue(page.contains("'heldSend'"))
+        assertTrue(page.contains("'showChat'"))
+    }
 }

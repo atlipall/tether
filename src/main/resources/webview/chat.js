@@ -33,6 +33,7 @@
   const branchEl = document.getElementById('branch');
   const branchNameEl = document.getElementById('branch-name');
   const branchBar = document.getElementById('branch-bar');
+  const heldBar = document.getElementById('held-bar');
   const branchBarText = document.getElementById('branch-bar-text');
   const branchBarNote = document.getElementById('branch-bar-note');
   const branchSwitchBtn = document.getElementById('branch-switch');
@@ -88,6 +89,7 @@
   const STATUS = { DEAD: 'Stopped' };
   /** Tether's tool for tracking tickets: its rows are hidden, since its reply comes back as a `ticket` item. */
   const TRACK_TICKET = 'mcp__tether__track_ticket';
+  const SEND_MESSAGE = 'mcp__tether__send_message';
   /** `show_tickets` calls are drawn as ticket cards in place of their tool row. */
   const SHOW_TICKETS = 'mcp__tether__show_tickets';
   const TOOL_STATUS = { running: 'running', awaiting_permission: 'needs permission', done: 'done', error: 'failed', denied: 'denied' };
@@ -239,6 +241,7 @@
         case 'checkout': setCheckout(msg.text); break;
         case 'branch': setBranch(msg.name); break;
         case 'branchBar': setBranchBar(msg); break;
+        case 'held': setHeld(msg); break;
         case 'pullRequest': setPullRequest(msg); break;
         case 'usage': setUsage(msg); break;
         case 'model': setModel(msg); break;
@@ -407,6 +410,11 @@
    */
   function renderUser(el, item) {
     el.className = 'msg user';
+    const from = item.from && typeof item.from.name === 'string' && typeof item.from.id === 'string' ? item.from : null;
+    if (from) {
+      el.classList.add('from-chat');
+      el.append(h('div', { class: 'from' }, 'From ', h('button', { class: 'link', 'data-action': 'showChat', 'data-chat': from.id, title: 'Show this chat' }, from.name)));
+    }
     el.dataset.text = typeof item.text === 'string' ? item.text.trim() : '';
     if (item.revertable) {
       el.append(h('button', { class: 'link revert', 'data-action': 'revertTo', 'data-id': item.id,
@@ -742,6 +750,7 @@
         try { const u = new URL(str(i.url)); return u.host + (u.pathname === '/' ? '' : u.pathname); } catch (e) { return str(i.url); }
       }
       case 'WebSearch': return str(i.query);
+      case SEND_MESSAGE: return 'Message to ' + str(i.chat);
       case 'Task': case 'Agent': return str(i.description);
       case 'TodoWrite': return 'Update todos';
       default:
@@ -814,6 +823,7 @@
     else { const d = toolDescription(t); desc.textContent = d; if (d) desc.title = d; }
     const side = h('span', { class: 'tool-side' });
     if (t.status === 'error') side.append(h('span', { class: 'tool-failed' }, ' \u00b7 failed'));
+    if (t.name === SEND_MESSAGE && typeof t.resultPreview === 'string') side.append(h('span', { class: 'tool-outcome' }, ' \u00b7 ' + firstLine(t.resultPreview).split(/[ :;]/)[0]));
     if (t.hasDiff) side.append(h('button', { class: 'link', 'data-action': 'diff', 'data-id': t.id }, 'View diff'));
     if (hasDetails) side.append(rowToggle(t.name));
     const row = h('div', { class: 'tool-row' + (hasDetails ? ' expandable' : ''), 'data-id': t.id },
@@ -1652,6 +1662,20 @@
   }
 
   /**
+   * Shows the messages this chat sent other chats that were held for the user, each with the chat it was for, its first
+   * line, and Send and Discard; hides the bar when none are held. Text is plain, never markup.
+   */
+  function setHeld(msg) {
+    const items = Array.isArray(msg.items) ? msg.items.filter((m) => m && typeof m.id === 'string' && m.to && typeof m.to.name === 'string') : [];
+    heldBar.hidden = !items.length;
+    heldBar.replaceChildren(...items.map((m) => h('div', { class: 'held', role: 'status' },
+      h('span', { class: 'held-text' }, 'Held a message to ', h('strong', {}, m.to.name), ': \u201c', firstLine(String(m.text || '')), '\u201d \u2014 held so chats don\u2019t message each other in a loop without you.'),
+      h('span', { class: 'held-actions' },
+        h('button', { 'data-action': 'heldSend', 'data-id': m.id }, 'Send'),
+        h('button', { class: 'link', 'data-action': 'heldDiscard', 'data-id': m.id }, 'Discard')))));
+  }
+
+  /**
    * Shows the bar saying the checkout is on another branch than the one this chat worked on, with a button to switch
    * back, or hides it when the message names no branches. Branch names are plain text, never markup. Under the sentence: git's reason the last switch failed
    * (as an error), or else why switching waits.
@@ -2332,6 +2356,8 @@
     else if (action === 'detach') { send({ type: 'detach', id: b.dataset.id }); removeTile(b.dataset.id); }
     else if (action === 'allow' || action === 'allowSession') send({ type: 'permission', requestId: b.dataset.req, decision: action });
     else if (action === 'choose') send({ type: 'permission', requestId: b.dataset.req, optionId: b.dataset.option });
+    else if (action === 'heldSend' || action === 'heldDiscard') send({ type: action, id: b.dataset.id });
+    else if (action === 'showChat') send({ type: 'showChat', id: b.dataset.chat });
     else if (action === 'queueSendNow' || action === 'queueEdit' || action === 'queueRemove' || action === 'revertTo') send({ type: action, id: b.dataset.id });
     else if (action === 'pickModel' && agent === 'claude') send({ type: 'setModel', model: b.dataset.value });
     else if (action === 'pickEffort' && agent === 'claude') send({ type: 'setEffort', effort: b.dataset.value });

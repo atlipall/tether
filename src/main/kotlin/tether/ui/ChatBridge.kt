@@ -40,6 +40,7 @@ import tether.session.Chats
 import tether.session.ChatItem
 import tether.session.Choice
 import tether.session.FileDiff
+import tether.session.HeldMessage
 import tether.session.PermissionDecision
 import tether.session.ProblemAction
 import tether.session.QuestionAnswer
@@ -246,6 +247,9 @@ class ChatBridge(
             "queueSendNow" -> msg.str("id")?.let(session::sendNow)
             "queueEdit" -> msg.str("id")?.let(chat::editQueued)
             "queueRemove" -> msg.str("id")?.let(session::unqueue)
+            "heldSend" -> msg.str("id")?.let { Chats.getInstance(project).sendHeld(chat, it) }
+            "heldDiscard" -> msg.str("id")?.let(chat::discardHeld)
+            "showChat" -> msg.str("id")?.let { id -> Chats.getInstance(project).byRef(id)?.let { ChatTabs.find(project)?.select(it) } }
             "restart" -> session.restart()
             "problemAction" -> when (ProblemAction.entries.firstOrNull { it.id == msg.str("action") }) {
                 ProblemAction.RETRY -> session.retry()
@@ -646,6 +650,17 @@ class ChatBridge(
     override fun queue(messages: List<QueuedMessage>) = post(buildJsonObject {
         put("type", "queue")
         put("items", JsonArray(messages.map { ChatItem.UserText(it.id, it.text, it.images, attached = it.attached).toJson() }))
+    }.toString())
+
+    override fun held(messages: List<HeldMessage>) = post(buildJsonObject {
+        put("type", "held")
+        putJsonArray("items") {
+            for (m in messages) addJsonObject {
+                put("id", m.id)
+                putJsonObject("to") { put("id", m.to.id); put("name", m.to.name) }
+                put("text", m.text)
+            }
+        }
     }.toString())
 
     override fun insert(text: String) = post(buildJsonObject {

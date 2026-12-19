@@ -39,13 +39,13 @@ class BugReportToolTest : BasePlatformTestCase() {
         assertEquals(listOf<String?>("Clicking send does nothing."), descriptions)
     }
 
-    fun testBugReportAndTicketToolsAreLentEvenWithIdeToolsOff() {
+    fun testBugReportChatAndTicketToolsAreLentEvenWithIdeToolsOff() {
         val state = TetherSettings.getInstance().state
         val before = state.ideTools
         state.ideTools = false
         try {
             val dir = project.basePath!!
-            assertEquals(listOf("bug_report", "track_ticket", "show_tickets"), ChatIdeHost(project, dir, cwd = { dir }).tools.map { it.name })
+            assertEquals(listOf("bug_report", "list_chats", "read_chat", "send_message", "track_ticket", "show_tickets"), ChatIdeHost(project, dir, cwd = { dir }).tools.map { it.name })
         } finally {
             state.ideTools = before
         }

@@ -221,6 +221,10 @@ class Chat(
 
     private val lock = Any()
     private val items = LinkedHashMap<String, ChatItem>()
+
+    /** The items shown so far, oldest first. Any thread. */
+    fun items(): List<ChatItem> = synchronized(lock) { items.values.toList() }
+
     /** The id of the latest Agent call with each description, so [agentCall] needn't scan [items]. Guarded by [lock]. */
     private val agentCallIds = HashMap<String, String>()
 

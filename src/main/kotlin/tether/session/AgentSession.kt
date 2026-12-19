@@ -14,6 +14,9 @@ interface AgentSession {
     /** Whether [cwd] is authoritative rather than the launch folder of a pending native worktree. */
     val cwdReported: Boolean
 
+    /** Whether this agent was lent the chat tools, so it can message other chats; false for an ACP agent without HTTP MCP. */
+    val canMessage: Boolean get() = true
+
     /** Native launch choices; empty for agents whose setup is controlled by their protocol. */
     val setup: SessionSetup
 

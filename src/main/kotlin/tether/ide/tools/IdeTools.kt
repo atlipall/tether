@@ -1,6 +1,7 @@
 package tether.ide.tools
 
 import tether.cli.McpTool
+import tether.messaging.chatTools
 import tether.follow.CheckoutMapper
 import tether.follow.Placement
 import tether.git.canonicalPath
@@ -15,6 +16,7 @@ import tether.tickets.TicketStore
 import tether.tickets.TrackTicketTool
 import com.intellij.lang.annotation.HighlightSeverity
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.components.service
 import com.intellij.openapi.components.serviceIfCreated
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.roots.ProjectFileIndex
@@ -28,7 +30,7 @@ internal const val TOOL_TIMEOUT_MS = 30_000L
 private const val AFTER_EDIT_TIMEOUT_MS = 20_000L
 
 /**
- * The IDE tools and edit checks one chat's Claude gets; [cwd] is the chat's current folder. The bug report and ticket
+ * The IDE tools and edit checks one chat's Claude gets; [cwd] is the chat's current folder. The bug report, chat and ticket
  * tools are always lent; the others only while the IDE tools setting is on. [sessionId] is the chat's Claude session id,
  * null before it has one.
  */
@@ -37,11 +39,15 @@ class ChatIdeHost(
     private val projectDir: String,
     internal val cwd: () -> String,
     internal val sessionId: () -> String? = { null },
+    internal val chatId: () -> Int = { 0 },
 ) : IdeHost {
     private val settings get() = TetherSettings.getInstance().state
 
+    /** The tools for reading and messaging the other open chats; ACP chats get only these (see `ChatToolServer`). */
+    fun chatTools(): List<McpTool> = chatTools(project.service<Chats>(), chatId)
+
     override val tools: List<McpTool> get() =
-        (if (settings.ideTools) readTools(this) + writeTools(this) + debuggerTools(this) else emptyList()) + BugReportTool(this) +
+        (if (settings.ideTools) readTools(this) + writeTools(this) + debuggerTools(this) else emptyList()) + BugReportTool(this) + chatTools() +
             (if (settings.tickets) listOf(trackTicket(), ShowTicketsTool(TicketStore.getInstance(project), sessionId)) else emptyList())
 
     private fun trackTicket() = TrackTicketTool(TicketStore.getInstance(project), sessionId) { session ->

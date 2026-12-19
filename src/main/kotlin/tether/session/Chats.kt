@@ -19,8 +19,12 @@ import tether.ide.TurnCheckpoints
 import tether.ide.tools.ChatIdeHost
 import tether.power.SleepGuard
 import tether.settings.TetherSettings
+import tether.messaging.*
 import tether.tickets.TicketHub
+import tether.tickets.TicketStore
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.execution.configurations.PathEnvironmentVariableUtil
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
@@ -45,7 +49,7 @@ class ClaudeNotFoundException : Exception(
 
 /** The project's open chats. Each started chat owns its selected agent's process. */
 @Service(Service.Level.PROJECT)
-class Chats(private val project: Project) : Disposable {
+class Chats(private val project: Project) : Disposable, ChatDirectory {
     var connector: (SessionLaunch) -> CliConnection = ::defaultConnect
     /** Starts the configured ACP command in the chat's folder, preserving the agent's own environment. */
     var acpConnector: (List<String>, String) -> CliConnection = ::defaultAcpConnect
@@ -83,6 +87,66 @@ class Chats(private val project: Project) : Disposable {
     private val ticketWatches = ConcurrentHashMap<Int, () -> Unit>()
 
     fun all(): List<Chat> = chats.toList()
+
+    /** The open chat whose [Chat.ref] id is [id] (`c<n>`); null when none is. */
+    fun byRef(id: String): Chat? = chats.firstOrNull { it.ref.id == id }
+
+    override fun others(caller: Int): List<ChatSummary> = chats.filter { it.id != caller }.map(::summary)
+
+    override fun find(caller: Int, query: String): Lookup {
+        val self = chats.firstOrNull { it.id == caller } ?: return Lookup.Missing("This chat is closed.")
+        return when (val r = ChatLookup.resolve(query, self.ref, chats.map { it.ref })) {
+            is Resolution.None -> Lookup.Missing(r.reason)
+            is Resolution.One -> byRef(r.ref.id)?.let { Lookup.Found(summary(it), it.items()) } ?: Lookup.Missing("That chat just closed.")
+        }
+    }
+
+    override fun send(caller: Int, query: String, text: String): Delivery {
+        val from = chats.firstOrNull { it.id == caller } ?: return Delivery.Missing("This chat is closed.")
+        val to = when (val r = ChatLookup.resolve(query, from.ref, chats.map { it.ref })) {
+            is Resolution.None -> return Delivery.Missing(r.reason)
+            is Resolution.One -> byRef(r.ref.id) ?: return Delivery.Missing("That chat just closed.")
+        }
+        val hops = from.turnHops + 1
+        if (hops > ChatMessages.MAX_HOPS) {
+            from.hold(to.ref, text)
+            return Delivery.Held(to.ref)
+        }
+        return deliver(from.ref, to, text, hops)
+    }
+
+    /** Sends held message [id] of [from] to its chat with 0 hops, as the user let it go; a notice when that chat closed. EDT. */
+    fun sendHeld(from: Chat, id: String) {
+        val message = from.takeHeld(id) ?: return
+        val to = byRef(message.to.id) ?: return from.notice("\"${message.to.name}\" was closed, so the message wasn't sent.")
+        deliver(from.ref, to, message.text, hops = 0)
+    }
+
+    /** Hands [text] to [to] on the EDT, waiting for it; says whether it starts now or waits behind a running turn. */
+    private fun deliver(from: ChatRef, to: Chat, text: String, hops: Int): Delivery {
+        var busy = false
+        ApplicationManager.getApplication().invokeAndWait({
+            busy = to.busy
+            to.receive(from, text, hops)
+        }, ModalityState.any())
+        return if (busy) Delivery.Queued(to.ref) else Delivery.Sent(to.ref)
+    }
+
+    /** [chat] as other chats see it. */
+    private fun summary(chat: Chat): ChatSummary = ChatSummary(
+        ref = chat.ref,
+        agent = chat.agent.name,
+        status = when {
+            !chat.started -> ChatStatus.NOT_STARTED
+            chat.waiting -> ChatStatus.WAITING
+            chat.busy -> ChatStatus.WORKING
+            else -> ChatStatus.IDLE
+        },
+        folder = chat.cwd,
+        branch = chat.shownBranch ?: chat.homeBranch,
+        ticket = chat.session.sessionId?.let { id -> TicketStore.getInstance(project).read { it.current(id)?.displayId } },
+        canReply = chat.session.canMessage,
+    )
 
     fun mainSpec(): ChatSpec = ChatSpec.inProject(projectDir)
 
@@ -140,7 +204,7 @@ class Chats(private val project: Project) : Disposable {
         val agent = agents.firstOrNull { it.id == requested }
             ?: if (spec.agentId != null) error("Agent ${spec.agentId} is not configured.") else Agent.CLAUDE
         lateinit var chat: Chat
-        val ide = ChatIdeHost(project, projectDir, cwd = { chat.cwd }, sessionId = { chat.session.sessionId })
+        val ide = ChatIdeHost(project, projectDir, cwd = { chat.cwd }, sessionId = { chat.session.sessionId }, chatId = { chat.id })
         chat = Chat(
             id = ids.incrementAndGet(),
             spec = started,

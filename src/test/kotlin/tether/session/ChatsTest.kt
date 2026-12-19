@@ -25,6 +25,10 @@ import tether.testutil.git
 import tether.testutil.gitAvailable
 import tether.testutil.Fx
 import tether.messaging.ChatMessages
+import tether.messaging.ChatStatus
+import tether.messaging.Delivery
+import tether.messaging.Lookup
+import tether.ide.tools.ChatIdeHost
 import tether.messaging.ChatRef
 import tether.testutil.TestImages
 import tether.image.FileAttachment
@@ -1621,5 +1625,65 @@ class ChatsTest : BasePlatformTestCase() {
         assertEquals(SessionState.DEAD, chat.session.state)
         assertTrue(view.items.none { it is ChatItem.UserText })
         assertEquals("main", chat.title)
+    }
+
+    fun testListShowsTheOtherChatsOnly() {
+        val a = chats.open(chats.mainSpec())
+        val b = chats.open(chats.mainSpec())
+        assertEquals(listOf(b.ref), chats.others(a.id).map { it.ref })
+        assertEquals(ChatStatus.NOT_STARTED, chats.others(a.id).single().status)
+    }
+
+    fun testSendDeliversWithOneMoreHopAndSaysSent() {
+        val a = chats.open(chats.mainSpec()).also { it.start() }
+        val b = chats.open(chats.mainSpec()).also { it.start() }
+        val outcome = chats.send(a.id, b.ref.id, "hi")
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(Delivery.Sent(b.ref), outcome)
+        assertEquals(1, b.turnHops)
+        assertTrue(connections[1].userMessages().single().contains("Message from Tether chat \"${a.title}\" (id ${a.ref.id}, hop 1)"))
+    }
+
+    fun testSendToABusyChatSaysQueued() {
+        val a = chats.open(chats.mainSpec()).also { it.start() }
+        val b = chats.open(chats.mainSpec()).also { it.start() }
+        b.send("busy work")
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(Delivery.Queued(b.ref), chats.send(a.id, b.ref.id, "hi"))
+    }
+
+    fun testASendPastTheHopLimitIsHeldInTheSendingChat() {
+        val a = chats.open(chats.mainSpec()).also { it.start() }
+        val b = chats.open(chats.mainSpec()).also { it.start() }
+        a.receive(b.ref, "x", hops = ChatMessages.MAX_HOPS)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertEquals(Delivery.Held(b.ref), chats.send(a.id, b.ref.id, "again"))
+        assertEquals("again", a.held.single().text)
+        assertTrue(connections[1].userMessages().isEmpty())
+    }
+
+    fun testSendingAHeldMessageDeliversItWithZeroHops() {
+        val a = chats.open(chats.mainSpec()).also { it.start() }
+        val b = chats.open(chats.mainSpec()).also { it.start() }
+        a.hold(b.ref, "go")
+        chats.sendHeld(a, a.held.single().id)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        assertTrue(a.held.isEmpty())
+        assertEquals(0, b.turnHops)
+        assertTrue(connections[1].userMessages().single().contains("(id ${a.ref.id}, hop 0)"))
+    }
+
+    fun testFindGivesTheItems() {
+        val a = chats.open(chats.mainSpec())
+        val b = chats.open(chats.mainSpec()).also { it.start() }
+        b.send("hello")
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        val found = chats.find(a.id, b.ref.id) as Lookup.Found
+        assertTrue(found.items.any { it is ChatItem.UserText && it.text.endsWith("hello") })
+    }
+
+    fun testClaudeChatsAreLentTheChatTools() {
+        val host = ChatIdeHost(project, root, cwd = { root }, chatId = { 1 })
+        assertTrue(host.tools.map { it.name }.containsAll(listOf("list_chats", "read_chat", "send_message")))
     }
 }

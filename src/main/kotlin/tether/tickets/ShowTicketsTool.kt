@@ -29,7 +29,8 @@ class ShowTicketsTool(
     /** What Claude is told the tool does and when to call it. */
     override val description = """
         Shows tracker tickets (ClickUp, Linear, Jira, GitHub Issues…) to the user as cards in this chat, each with an Add to List button.
-        Use it instead of a markdown list or table whenever you list tickets for the user, such as search results, a backlog or a sprint, and don't repeat the list in text.
+        Use it whenever you show the user tickets: a single ticket you were asked to read, fetch or look up, search results, a backlog or a sprint.
+        Use it instead of a markdown list, table or heading with the ticket's id and title, and don't repeat them in text; after the cards, give what the user asked for, such as a ticket's description, comments or a summary.
         Split them into groups with headings when the user asked for them grouped (by status, by assignee…).
         When the user presses Add to List, the ticket is tracked as Queued in this chat and you are asked to assign it to them in the tracker.
         It never changes the tracker.
@@ -64,7 +65,7 @@ class ShowTicketsTool(
         val shown = shownIn(args, tracker).ifEmpty { return ToolOutput("Give tickets, each with an id and a title.", isError = true) }
         store.show(session, shown)
         val count = if (shown.size == 1) "1 ticket" else "${shown.size} tickets"
-        return ToolOutput("Showed the user $count as cards; don't list them again in text. If the user adds one to this chat's tickets, you'll be asked to assign it to them.")
+        return ToolOutput("Showed the user $count as cards; don't list their ids and titles again in text, but give any details the user asked for. If the user adds one to this chat's tickets, you'll be asked to assign it to them.")
     }
 
     companion object {

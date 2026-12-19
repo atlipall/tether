@@ -234,7 +234,7 @@ class Chats(private val project: Project) : Disposable, ChatDirectory {
             acpSession = { command, listener ->
                 AcpSession({ JsonAcpClient(acpConnector(command, spec.cwd)) }, listener, spec.cwd,
                     Agent.acp(command).name, { LOG.info(it) }, resumeId = spec.resumeId, mode = spec.agentMode,
-                    mcp = { endpoints.getOrPut(chat.id) { ChatToolServer.getInstance().register(McpServer(IDE_SERVER, ide.chatTools())) } })
+                    mcp = { chatToolsEndpoint(chat, ide) })
             },
             onAgentSelected = { settings.lastAgent = it.id },
             commandCatalog = commandCatalog,
@@ -265,6 +265,12 @@ class Chats(private val project: Project) : Disposable, ChatDirectory {
     private fun recordStartCommit(chat: Chat, spec: ChatSpec) {
         if (spec.resumeId != null || spec.worktree != null) return
         AppExecutorUtil.getAppExecutorService().execute { chat.startCommit = DiffBases().head(spec.cwd) }
+    }
+
+    /** The chat tools' HTTP endpoint for [chat], registered on first use; null once the chat is closed, so no token outlives it. */
+    private fun chatToolsEndpoint(chat: Chat, ide: ChatIdeHost): McpEndpoint? {
+        if (chat !in chats) return null
+        return endpoints.getOrPut(chat.id) { ChatToolServer.getInstance().register(McpServer(IDE_SERVER, ide.chatTools())) }
     }
 
     /** Stops the chat's process. Its transcript stays on disk. */

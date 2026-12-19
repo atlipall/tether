@@ -84,6 +84,42 @@ class AcpSessionTest {
         assertFalse(s.canMessage)
     }
 
+    @Test fun aRestartOffersTheEndpointAgain() {
+        val s = session(AgentInfo(loadSession = true, images = true, httpMcp = true), mcp = { endpoint })
+        client.ready()
+        client.listener.onClosed(0, "")
+
+        s.restart()
+        client.connected.complete(AgentInfo(loadSession = true, images = true, httpMcp = true))
+        client.opens.single().result.complete(SessionOpened("s1", FakeAcpClient.MODES, "default"))
+
+        assertEquals(2, clients.size)
+        assertEquals(listOf(listOf(endpoint)), client.servers)
+        assertTrue(s.canMessage)
+    }
+
+    @Test fun canMessageIsFalseAfterARestartWhoseOpenFails() {
+        val s = session(AgentInfo(loadSession = true, images = true, httpMcp = true), mcp = { endpoint })
+        client.ready()
+        assertTrue(s.canMessage)
+        client.listener.onClosed(0, "")
+
+        s.restart()
+        client.connected.complete(AgentInfo(loadSession = true, images = true, httpMcp = true))
+        client.opens.single().result.completeExceptionally(AgentError(-32000, "Authentication required"))
+
+        assertEquals(SessionState.DEAD, s.state)
+        assertFalse(s.canMessage)
+    }
+
+    @Test fun theFallbackNewSessionOfAnAgentThatCannotLoadAlsoGetsTheEndpoint() {
+        val s = session(AgentInfo(loadSession = false, images = true, httpMcp = true), resumeId = "old", mcp = { endpoint })
+        client.ready()
+        assertEquals(listOf<Any>("new", "/proj"), client.opens.single().args)
+        assertEquals(listOf(listOf(endpoint)), client.servers)
+        assertTrue(s.canMessage)
+    }
+
     private fun session(
         info: AgentInfo = AgentInfo(loadSession = true, images = true),
         failCreate: Boolean = false,

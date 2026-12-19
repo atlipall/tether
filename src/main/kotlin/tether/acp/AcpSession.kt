@@ -105,6 +105,8 @@ class AcpSession(
             }
             client = c
             ready = false
+            messaging = false
+            offered = emptyList()
             listener.onModes(modes)
             setState(SessionState.IDLE)
             c.connect(events(gen))
@@ -140,6 +142,8 @@ class AcpSession(
             generation++
             c.close()
             client = null
+            messaging = false
+            offered = emptyList()
             emit(ChatItem.Notice(nextId("notice"), "Couldn't start $name: ${messageOf(error)}", isError = true))
             dropQueue()
             setState(SessionState.DEAD)

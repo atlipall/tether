@@ -85,6 +85,9 @@ interface SessionView {
 
     /** The messages held for the user to send or discard, oldest first; empty hides them. */
     fun held(messages: List<HeldMessage>) {}
+
+    /** Whether the chat offers Pause ([pausable]) and whether it is [paused] now, waiting for Resume or a message. */
+    fun pause(pausable: Boolean, paused: Boolean) {}
 }
 
 /** A message this chat sent another that [ChatMessages.MAX_HOPS] held for the user to send or discard. */
@@ -320,6 +323,13 @@ class Chat(
      */
     @Volatile var unsentText: String = spec.unsentText.orEmpty()
 
+    /**
+     * True from [pause] until the next message goes out ([resume] sends one): the chat shows Resume. Kept with the open
+     * chats, so a chat paused when the IDE closed still offers Resume when it opens again.
+     */
+    @Volatile var paused: Boolean = spec.paused
+        private set
+
     /** What this chat's message box recalls with Up and Down: its own sent messages, starting with the resumed ones. */
     val promptHistory = PromptHistory(userTexts(history))
 
@@ -425,6 +435,8 @@ class Chat(
             this@Chat.modes = modes
             view?.modes(modes)
         }
+
+        override fun onPaused(paused: Boolean) = showPaused(paused)
 
         override fun onQueue(messages: List<QueuedMessage>) {
             queued = messages
@@ -685,6 +697,13 @@ class Chat(
         view.state(session.state, session.modeId)
         commands.ifEmpty { commandCatalog.commandsOf(agent) }.takeIf { it.isNotEmpty() }?.let(view::commands)
         (modelChoice ?: draftModel())?.let(view::model)
+        view.pause(session.pausable, paused)
+    }
+
+    private fun showPaused(now: Boolean) {
+        if (paused == now) return
+        paused = now
+        view?.pause(session.pausable, now)
     }
 
     /** Shows [text] in the chat. A draft numbers its own notices: the session that will run may still change. */
@@ -877,6 +896,7 @@ class Chat(
     fun send(text: String, attachments: List<Attachment> = emptyList()) {
         if (session.state == SessionState.DEAD) return
         if (text.isBlank() && attachments.isEmpty()) return
+        showPaused(false)
         if (!started) {
             start()
             if (session.state == SessionState.DEAD) return insert(text)
@@ -1102,6 +1122,19 @@ class Chat(
         publishActivity()
     }
 
+    /**
+     * Stops the turn but keeps the queued messages, for picking the work up later with [resume]; messages still waiting
+     * for their notes go out once the turn has stopped. EDT only.
+     */
+    fun pause() {
+        session.pause()
+    }
+
+    /** Asks the agent to carry on with what it was doing when it was paused; the queued messages follow. EDT only. */
+    fun resume() {
+        if (paused) send(RESUME_PROMPT)
+    }
+
     fun dispose() {
         disposed = true
         pullRequestLookups.incrementAndGet()
@@ -1113,6 +1146,9 @@ class Chat(
         imageFiles.delete()
     }
     private companion object {
+        /** What [resume] sends: the turn was cut off mid-task, so the agent is asked to check where it got to. */
+        const val RESUME_PROMPT = "Continue where you left off. You were paused partway through, so check how far you got before carrying on."
+
         val CLAUDE_MODES = PermissionMode.entries.map { Choice(it.cli, it.label) }
 
         /** The tools that start a subagent; must match `isAgentCall` in `chat.js`. */

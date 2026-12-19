@@ -447,6 +447,64 @@ class ChatSessionTest {
         assertEquals("1 queued image was not sent.", listener.latest<ChatItem.Notice>().text)
     }
 
+    @Test fun pauseStopsTheTurnAndKeepsTheQueue() {
+        val s = session()
+        s.send("first")
+        s.send("second")
+        s.pause()
+        assertEquals("interrupt", conn.sentJson().last().obj("request")!!.str("subtype"))
+        assertTrue(listener.dropped.isEmpty())
+        conn.emit(Fx.interruptedUser(), Fx.errorResult())
+        assertEquals("Paused", listener.latest<ChatItem.Notice>().text)
+        assertEquals(listOf("first"), conn.userMessages())
+        assertEquals(listOf("second"), listener.queuedTexts())
+        assertEquals(SessionState.IDLE, s.state)
+        assertEquals(listOf(true), listener.pauses)
+    }
+
+    @Test fun aMessageSentWhilePausedGoesFirstAndTheQueueFollows() {
+        val s = session()
+        s.send("first")
+        s.send("second")
+        s.pause()
+        conn.emit(Fx.interruptedUser(), Fx.errorResult())
+        s.send("carry on")
+        assertEquals(listOf(true, false), listener.pauses)
+        assertEquals(listOf("first", "carry on"), conn.userMessages())
+        assertEquals(listOf("second"), listener.queuedTexts())
+        conn.emit(Fx.result())
+        assertEquals(listOf("first", "carry on", "second"), conn.userMessages())
+    }
+
+    @Test fun stopAfterPauseDropsTheQueueAndDoesNotPause() {
+        val s = session()
+        s.send("first")
+        s.send("second")
+        s.pause()
+        s.interrupt()
+        assertEquals(listOf("second"), listener.dropped.single().map { it.text })
+        conn.emit(Fx.interruptedUser(), Fx.errorResult())
+        assertEquals("Interrupted", listener.latest<ChatItem.Notice>().text)
+        assertTrue(listener.pauses.isEmpty())
+    }
+
+    @Test fun pauseIsIgnoredWithoutATurn() {
+        val s = session()
+        s.pause()
+        assertTrue(conn.sentJson().none { it.obj("request")?.str("subtype") == "interrupt" })
+        assertTrue(listener.pauses.isEmpty())
+    }
+
+    @Test fun theQueueIsDroppedWhenAPausedProcessDies() {
+        val s = session()
+        s.send("first")
+        s.send("second")
+        s.pause()
+        conn.emit(Fx.interruptedUser(), Fx.errorResult())
+        conn.exit(1, "boom")
+        assertEquals(listOf("second"), listener.dropped.single().map { it.text })
+    }
+
     @Test fun theQueueIsDroppedWhenTheProcessDies() {
         val s = session()
         s.send("first")

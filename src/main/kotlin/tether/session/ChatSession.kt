@@ -90,6 +90,9 @@ interface ChatListener {
 
     /** Queued messages that will not be sent (the turn was stopped or the process died), oldest first. */
     fun onDropped(messages: List<QueuedMessage>) {}
+
+    /** The chat was paused (see [AgentSession.pause]), or left that pause by sending a message or dying. */
+    fun onPaused(paused: Boolean) {}
 }
 
 /** A message sent while a turn was running; [images] and [attached] are as for [ChatItem.UserText]. */
@@ -233,6 +236,10 @@ class ChatSession(
     private var generation = 0
     private var seq = 0
     private var interruptRequested = false
+    /** The interrupt in flight is a [pause]: the turn's end keeps the queue and leaves the chat [paused]. */
+    private var pauseRequested = false
+    /** Stopped by [pause] and not sent anything since; the queue waits for the next message. */
+    private var paused = false
     /**
      * A queued message as the queue shows it, what [send] was given for it (its images' files are kept for [imageFile]
      * once it goes out) and its line for the CLI's stdin.
@@ -395,6 +402,7 @@ class ChatSession(
             val line = CliMessages.userContent(payload, images, uuid)
             val prompt = Prompt(text, prefix, images, thumbs, files, attached)
             if (state == SessionState.IDLE) {
+                setPaused(false)
                 lastPrompt = prompt
                 val item = ChatItem.UserText(nextId("user"), text, thumbs, attached = attached)
                 imageFiles.keep(item.id, files)
@@ -611,13 +619,34 @@ class ChatSession(
         }
     }
 
-    /** Stops the running turn; queued messages are dropped (see [ChatListener.onDropped]). */
+    override val pausable get() = true
+
+    /** Stops the running turn; queued messages are dropped (see [ChatListener.onDropped]), even after a [pause]. */
     override fun interrupt() {
         synchronized(lock) {
             if (!turnOpen) return
+            pauseRequested = false
             dropQueue()
             if (!interruptRequested) stopTurn()
         }
+    }
+
+    /**
+     * Stops the running turn as [interrupt] does, but keeps the queue: once the turn has ended the chat is paused
+     * ([ChatListener.onPaused]), and the next message sent goes out first with the queue after it.
+     */
+    override fun pause() {
+        synchronized(lock) {
+            if (!turnOpen) return
+            pauseRequested = true
+            if (!interruptRequested) stopTurn()
+        }
+    }
+
+    private fun setPaused(now: Boolean) {
+        if (paused == now) return
+        paused = now
+        listener.onPaused(now)
     }
 
     private fun stopTurn() {
@@ -1116,10 +1145,12 @@ class ChatSession(
         val problem = problemOf(event).takeUnless { interruptRequested }
         if (problem == null) showPendingError() else pendingError = null
         if (problem?.kind?.actions?.contains(ProblemAction.RETRY) != true) lastPrompt = null
+        val pausing = interruptRequested && pauseRequested
+        pauseRequested = false
         if (interruptRequested) {
             interruptRequested = false
             turnEdits.clear()
-            emit(ChatItem.Notice(nextId("notice"), "Interrupted", isError = false))
+            emit(ChatItem.Notice(nextId("notice"), if (pausing) "Paused" else "Interrupted", isError = false))
         } else {
             val text = if (event.isError) event.text ?: event.errors.joinToString("\n") else null
             val result = ChatItem.TurnResult(nextId("result"), event.isError, text, event.durationMs, event.costUsd, problem = problem)
@@ -1127,7 +1158,8 @@ class ChatSession(
             addEditedFiles(result, turnEdits.take())
         }
         requestContextUsage()
-        val next = queue.removeFirstOrNull()
+        if (pausing) setPaused(true)
+        val next = queue.takeUnless { pausing }?.removeFirstOrNull()
         if (next != null) {
             notifyQueue()
             val item = ChatItem.UserText(nextId("user"), next.shown.text, next.shown.images, attached = next.shown.attached)
@@ -1186,6 +1218,8 @@ class ChatSession(
         showPendingError()
         connection = null
         interruptRequested = false
+        pauseRequested = false
+        setPaused(false)
         streamed.values.forEach { emit(it.copy(streaming = false)) }
         streamed.clear()
         otherTasks.clear()

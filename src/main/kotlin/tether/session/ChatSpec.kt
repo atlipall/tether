@@ -9,7 +9,8 @@ import tether.git.currentBranch
  * How a chat starts. [cwd] is the launch directory. For a new worktree it is the project and [worktree]
  * names the worktree claude creates (the chat then moves to the folder system/init reports). [title] is the name the
  * user gave a resumed session, if any. [setup] is what the chat was left with when it was last open, [unsentText]
- * the text its message box held then, and [homeBranch] the branch it had worked on (see [Chat.homeBranch]).
+ * the text its message box held then, [homeBranch] the branch it had worked on (see [Chat.homeBranch]), and [paused]
+ * whether it was left paused (see [Chat.paused]).
  */
 data class ChatSpec(
     val label: String,
@@ -24,6 +25,7 @@ data class ChatSpec(
     val agentMode: String? = null,
     val unsentText: String? = null,
     val homeBranch: String? = null,
+    val paused: Boolean = false,
 ) {
     companion object {
         const val MAIN = "main"

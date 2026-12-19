@@ -108,9 +108,9 @@ class ChatBridgeTest : BasePlatformTestCase() {
     fun testReadySendsThemeHistoryResetAndState() {
         chat.promptHistory.add("earlier")
         bridge.handle("""{"type":"ready"}""")
-        assertEquals(listOf("theme", "history", "reset", "agent", "modes", "state"), types())
+        assertEquals(listOf("theme", "history", "reset", "agent", "modes", "state", "pause"), types())
         assertEquals(listOf(JsonPrimitive("earlier")), posted[1].arr("entries")!!.toList())
-        assertEquals("IDLE", posted.last().str("state"))
+        assertEquals("IDLE", posted.last { it.str("type") == "state" }.str("state"))
     }
 
     fun testSendReachesThisChatsCliOnly() {
@@ -208,6 +208,42 @@ class ChatBridgeTest : BasePlatformTestCase() {
         val before = System.currentTimeMillis()
         val started = chats.open(ChatSpec.inProject(root)).startedAt!!
         assertTrue(started in before..System.currentTimeMillis())
+    }
+
+    fun testPauseKeepsTheQueueAndResumeAsksClaudeToCarryOn() {
+        bridge.handle("""{"type":"ready"}""")
+        bridge.handle("""{"type":"send","text":"first"}""")
+        bridge.handle("""{"type":"send","text":"second"}""")
+        bridge.handle("""{"type":"pause"}""")
+        connections[0].emit(Fx.interruptedUser(), Fx.errorResult())
+        val paused = posted.last { it.str("type") == "pause" }
+        assertEquals("true", paused["pausable"].toString())
+        assertEquals("true", paused["paused"].toString())
+        assertTrue(chat.paused)
+        assertEquals(1, connections[0].userMessages().size)
+
+        bridge.handle("""{"type":"resume"}""")
+        assertFalse(chat.paused)
+        assertEquals("false", posted.last { it.str("type") == "pause" }["paused"].toString())
+        assertTrue(connections[0].userMessages().last().endsWith("check how far you got before carrying on."))
+        connections[0].emit(Fx.result())
+        assertTrue(connections[0].userMessages().last().endsWith("second"))
+    }
+
+    fun testAChatRestoredPausedOffersResume() {
+        val restored = chats.open(ChatSpec.inProject(root).copy(paused = true))
+        val page = mutableListOf<JsonObject>()
+        val other = ChatBridge(project, restored) { page += parseJsonObject(it)!! }.apply { offEdt = { it() }; onEdt = { it() } }
+        try {
+            other.handle("""{"type":"ready"}""")
+            assertEquals("true", page.last { it.str("type") == "pause" }["paused"].toString())
+            other.handle("""{"type":"resume"}""")
+            assertFalse(restored.paused)
+            assertTrue(connections.last().userMessages().single().endsWith("check how far you got before carrying on."))
+        } finally {
+            other.dispose()
+            restored.detach(other)
+        }
     }
 
     fun testActivityIsPostedAndReplayedOnReady() {
@@ -689,7 +725,7 @@ class ChatBridgeTest : BasePlatformTestCase() {
     fun testReadyReplaysTheCheckout() {
         chat.showCheckout("IDE: main")
         bridge.handle("""{"type":"ready"}""")
-        assertEquals(listOf("theme", "history", "reset", "agent", "modes", "state", "checkout"), types())
+        assertEquals(listOf("theme", "history", "reset", "agent", "modes", "state", "pause", "checkout"), types())
     }
 
     fun testPullRequestIsPostedWithItsNumberUrlTitleAndStatus() {

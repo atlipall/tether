@@ -90,6 +90,8 @@ class RecordingListener(private val currentMode: (() -> String?)? = null) : Chat
     override fun onCommands(commands: List<tether.cli.SlashCommand>) { this.commands += commands }
     val remoteControls = mutableListOf<tether.session.RemoteControl>()
     override fun onRemoteControl(state: tether.session.RemoteControl) { remoteControls += state }
+    val pauses = mutableListOf<Boolean>()
+    override fun onPaused(paused: Boolean) { pauses += paused }
     fun queuedTexts(): List<String> = queues.lastOrNull().orEmpty().map { it.text }
 
     /** Latest version of every item, in first-seen order. */
